@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" fill="none">
+  <defs>
+    <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#168b9c" opacity=".14"/>
+    </pattern>
+    <linearGradient id="fade" x1="0" y1="0" x2="1200" y2="600" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#168b9c" stop-opacity=".02"/>
+      <stop offset=".55" stop-color="#168b9c" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#35c9c0" stop-opacity=".03"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="600" fill="url(#dots)"/>
+  <g stroke="url(#fade)" stroke-width="1.2">
+    <path d="M-80 310C90 210 210 410 380 300S670 210 840 300s250 90 440-10"/>
+    <path d="M-80 330C90 230 210 430 380 320S670 230 840 320s250 90 440-10"/>
+    <path d="M-80 350C90 250 210 450 380 340S670 250 840 340s250 90 440-10"/>
+    <path d="M-80 370C90 270 210 470 380 360S670 270 840 360s250 90 440-10"/>
+    <path d="M-80 390C90 290 210 490 380 380S670 290 840 380s250 90 440-10"/>
+    <path d="M-80 410C90 310 210 510 380 400S670 310 840 400s250 90 440-10"/>
+  </g>
+  <g fill="#168b9c" opacity=".18">
+    <circle cx="88" cy="92" r="2"/><circle cx="1042" cy="118" r="2"/><circle cx="1110" cy="470" r="2"/><circle cx="164" cy="512" r="2"/>
+  </g>
+</svg>

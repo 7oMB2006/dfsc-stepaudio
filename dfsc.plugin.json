@@ -24,11 +24,11 @@
   },
   "locales": {
     "zh": {
-      "description": "阶跃 StepAudio 语音合成 MCP 服务：文本转语音、音色列表、音色复刻；可沿用 Step Plan 额度或独立配置任意 OpenAI 兼容网关。",
+      "description": "阶跃 StepAudio 语音合成 MCP 服务：文本转语音、音色列表、音色复刻；可沿用 Step Plan 额度或独立配置任意 OpenAI 兼容网关，并附带可选本地 WebUI 工作台。",
       "documentation": { "readme": "README.md" }
     },
     "en": {
-      "description": "StepFun StepAudio TTS as an MCP service: text to speech, voice listing and voice cloning; use Step Plan quota or any OpenAI-compatible gateway.",
+      "description": "StepFun StepAudio TTS as an MCP service: text to speech, voice listing and voice cloning; use Step Plan quota or any OpenAI-compatible gateway, with an optional local WebUI workspace.",
       "documentation": { "readme": "README.md" }
     }
   }

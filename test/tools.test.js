@@ -7,17 +7,21 @@ import { fileURLToPath } from 'node:url';
 import * as tts from '../src/tools/text-to-speech.js';
 import * as listVoices from '../src/tools/list-voices.js';
 import * as cloneVoice from '../src/tools/clone-voice.js';
+import { removeVoiceAlias, setVoiceMetadata } from '../src/lib/voice-aliases.js';
 
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 let outputDir;
+let aliasProfile;
 
 test.before(async () => {
   outputDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dfsc-stepaudio-test-'));
+  aliasProfile = await fs.mkdtemp(path.join(os.tmpdir(), 'dfsc-stepaudio-alias-'));
 });
 
 test.after(async () => {
   await fs.rm(outputDir, { recursive: true, force: true });
+  await fs.rm(aliasProfile, { recursive: true, force: true });
 });
 
 function makeCtx(overrides = {}) {
@@ -97,6 +101,24 @@ test('text_to_speech 合成并落盘，返回文件路径与元数据', async ()
   await fs.access(payload.file);
 });
 
+test('text_to_speech 上报等待、接收和保存阶段', async () => {
+  const { ctx } = makeCtx();
+  const progress = [];
+  ctx.onProgress = async (event) => progress.push(event);
+  await tts.handler({ text: '你好', voice: 'cixingnansheng' }, ctx);
+  assert.deepEqual(progress.map((event) => event.stage), ['waiting', 'received', 'saving']);
+});
+
+test('text_to_speech 支持用本地别名指定复刻音色', async () => {
+  const { ctx, client } = makeCtx();
+  ctx.config.profileDir = aliasProfile;
+  await setVoiceMetadata('voice-1', { name: '小岫最终版', description: '温柔、沉稳', tags: ['女声', '电台'] }, aliasProfile);
+  const payload = payloadOf(await tts.handler({ text: '你好', voice: '小岫最终版' }, ctx));
+  assert.equal(client.calls[0][1].voice, 'voice-1');
+  assert.equal(payload.voice, 'voice-1');
+  assert.equal(payload.voice_name, '小岫最终版');
+});
+
 test('text_to_speech 支持 output_path 覆盖', async () => {
   const { ctx } = makeCtx();
   const target = path.join(outputDir, 'custom.wav');
@@ -171,6 +193,30 @@ test('list_voices scope=cloned 与 all', async () => {
   const all = payloadOf(await listVoices.handler({ scope: 'all' }, allCtx.ctx));
   assert.ok(all.official.voices.length > 0);
   assert.ok(all.cloned.voices.length > 0);
+});
+
+test('list_voices 返回复刻音色的本地别名', async () => {
+  const { ctx } = makeCtx();
+  ctx.config.profileDir = aliasProfile;
+  await setVoiceMetadata('voice-1', { name: '小岫最终版', description: '温柔、沉稳', tags: ['女声', '电台'] }, aliasProfile);
+  const result = payloadOf(await listVoices.handler({ scope: 'cloned' }, ctx));
+  assert.equal(result.cloned.voices[0].name, '小岫最终版');
+  assert.equal(result.cloned.voices[0].alias_name, '小岫最终版');
+  assert.equal(result.cloned.voices[0].description, '温柔、沉稳');
+  assert.deepEqual(result.cloned.voices[0].tags, ['女声', '电台']);
+});
+
+test('MCP 下一次调用即可读取元数据修改，无需重启', async () => {
+  const { ctx } = makeCtx();
+  ctx.config.profileDir = aliasProfile;
+  await removeVoiceAlias('voice-1', aliasProfile);
+  const before = payloadOf(await listVoices.handler({ scope: 'cloned' }, ctx));
+  assert.equal(before.cloned.voices[0].name, undefined);
+  await setVoiceMetadata('voice-1', { name: '小岫最终版', description: '新描述', tags: ['新标签'] }, aliasProfile);
+  const after = payloadOf(await listVoices.handler({ scope: 'cloned' }, ctx));
+  assert.equal(after.cloned.voices[0].name, '小岫最终版');
+  assert.equal(after.cloned.voices[0].description, '新描述');
+  assert.deepEqual(after.cloned.voices[0].tags, ['新标签']);
 });
 
 // ---------- clone_voice ----------
