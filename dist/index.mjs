@@ -3262,8 +3262,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path7) {
-      let input = path7;
+    function removeDotSegments(path8) {
+      let input = path8;
       const output = [];
       let nextSlash = -1;
       let len = 0;
@@ -3337,11 +3337,11 @@ var require_utils = __commonJS({
       }
       return output.join("");
     }
-    function removeDotSegmentsRelative(path7) {
-      if (path7 === "" || path7[0] === "/") {
-        return removeDotSegments(path7);
+    function removeDotSegmentsRelative(path8) {
+      if (path8 === "" || path8[0] === "/") {
+        return removeDotSegments(path8);
       }
-      const segments = path7.split("/");
+      const segments = path8.split("/");
       const last = segments.length - 1;
       const output = [];
       let trailingDirectory = false;
@@ -3704,8 +3704,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path7 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path7 && path7 !== "/" ? path7 : void 0;
+        const path8 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path8 && path8 !== "/" ? path8 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -7242,12 +7242,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs5, exportName) {
+    function addFormats(ajv, list, fs6, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs5[f]);
+        ajv.addFormat(f, fs6[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -7492,10 +7492,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path7) {
-  if (!path7)
+function getElementAtPath(obj, path8) {
+  if (!path8)
     return obj;
-  return path7.reduce((acc, key) => acc?.[key], obj);
+  return path8.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys2 = Object.keys(promisesObj);
@@ -7835,11 +7835,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path7, issues) {
+function prefixIssues(path8, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path7);
+    iss.path.unshift(path8);
     return iss;
   });
 }
@@ -8297,16 +8297,16 @@ function flattenError(error2, mapper = (issue2) => issue2.message) {
 }
 function formatError(error2, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error3, path7 = []) => {
+  const processError = (error3, path8 = []) => {
     for (const issue2 of error3.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path7, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path8, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
       } else {
-        const fullpath = [...path7, ...issue2.path];
+        const fullpath = [...path8, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -17040,14 +17040,14 @@ var StdioServerTransport = class {
 };
 
 // src/index.js
-import path6 from "node:path";
+import path7 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // src/config.js
-import path from "node:path";
-import os from "node:os";
+import path2 from "node:path";
+import os2 from "node:os";
 import { statSync } from "node:fs";
-import { promises as fs } from "node:fs";
+import { promises as fs2 } from "node:fs";
 import { fileURLToPath as fileURLToPath2, pathToFileURL } from "node:url";
 
 // src/lib/errors.js
@@ -17105,12 +17105,12 @@ var fail = () => {
   throw new Error("Plugin configuration unavailable or changed; save and restart the service.");
 };
 var hash = (value) => createHash("sha256").update(value).digest("hex");
-async function read(root, path7, limit = 256 * 1024) {
-  if (!path7 || /[:\\\0]/u.test(path7) || path7.split("/").some((part) => !part || part === ".." || part === ".")) fail();
+async function read(root, path8, limit = 256 * 1024) {
+  if (!path8 || /[:\\\0]/u.test(path8) || path8.split("/").some((part) => !part || part === ".." || part === ".")) fail();
   let target = resolve(root);
   const canonicalRoot = await realpath(target);
   if (canonicalRoot !== target || (await lstat(target)).isSymbolicLink()) fail();
-  for (const part of path7.split("/")) {
+  for (const part of path8.split("/")) {
     target = join(target, part);
     if ((await lstat(target)).isSymbolicLink()) fail();
   }
@@ -17127,7 +17127,7 @@ async function read(root, path7, limit = 256 * 1024) {
     if (bytesRead !== before.size || before.ino !== after.ino || before.dev !== after.dev || before.mtimeMs !== after.mtimeMs || before.size !== held.size || before.mtimeMs !== held.mtimeMs || await realpath(target) !== canonicalTarget || await realpath(root) !== canonicalRoot) fail();
     let cursor = resolve(root);
     if ((await lstat(cursor)).isSymbolicLink()) fail();
-    for (const part of path7.split("/")) {
+    for (const part of path8.split("/")) {
       cursor = join(cursor, part);
       if ((await lstat(cursor)).isSymbolicLink()) fail();
     }
@@ -17139,11 +17139,11 @@ async function read(root, path7, limit = 256 * 1024) {
 async function fingerprint(root) {
   const digest = createHash("sha256");
   let count = 0, size = 0;
-  async function visit(path7 = "") {
-    if ((await lstat(path7 ? join(root, path7) : root)).isSymbolicLink()) fail();
-    for (const item of (await readdir(join(root, path7), { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+  async function visit(path8 = "") {
+    if ((await lstat(path8 ? join(root, path8) : root)).isSymbolicLink()) fail();
+    for (const item of (await readdir(join(root, path8), { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
       if (++count > 1e4 || item.isSymbolicLink()) fail();
-      const child = path7 ? `${path7}/${item.name}` : item.name;
+      const child = path8 ? `${path8}/${item.name}` : item.name;
       if (item.isDirectory()) await visit(child);
       else {
         const bytes = await read(root, child, 128 * 1024 * 1024);
@@ -17190,6 +17190,121 @@ var ConfigurationReader = class {
   }
 };
 
+// src/lib/voice-aliases.js
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+var MAX_FILE_BYTES = 128 * 1024;
+var MAX_ALIAS_LENGTH = 80;
+var MAX_DESCRIPTION_LENGTH = 500;
+var MAX_TAGS = 20;
+var MAX_TAG_LENGTH = 24;
+function resolveVoiceProfileDir(env = process.env) {
+  return path.resolve(env.STEPAUDIO_PROFILE_DIR?.trim() || path.join(os.homedir(), ".dfsc-stepaudio"));
+}
+function voiceAliasesPath(profileDir = resolveVoiceProfileDir()) {
+  return path.join(path.resolve(profileDir), "stepaudio", "voice-aliases.json");
+}
+function cleanVoiceId(value) {
+  if (typeof value !== "string" || !value.trim() || value.length > 200 || /[\u0000-\u001f\u007f]/u.test(value)) {
+    throw new McpToolError("\u97F3\u8272 ID \u683C\u5F0F\u4E0D\u6B63\u786E\u3002", { code: "INVALID_VOICE_ID" });
+  }
+  return value.trim();
+}
+function cleanAlias(value) {
+  if (typeof value !== "string" || !value.trim() || value.length > MAX_ALIAS_LENGTH || /[\u0000-\u001f\u007f]/u.test(value)) {
+    throw new McpToolError(`\u97F3\u8272\u540D\u79F0\u9700\u4E3A 1 \u5230 ${MAX_ALIAS_LENGTH} \u4E2A\u5B57\u7B26\uFF0C\u4E14\u4E0D\u80FD\u5305\u542B\u63A7\u5236\u5B57\u7B26\u3002`, { code: "INVALID_VOICE_ALIAS" });
+  }
+  return value.trim();
+}
+function cleanDescription(value) {
+  if (value === void 0 || value === null) return "";
+  if (typeof value !== "string" || value.length > MAX_DESCRIPTION_LENGTH || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value)) {
+    throw new McpToolError(`\u97F3\u8272\u63CF\u8FF0\u9700\u4E3A\u6587\u672C\uFF0C\u6700\u591A ${MAX_DESCRIPTION_LENGTH} \u4E2A\u5B57\u7B26\u3002`, { code: "INVALID_VOICE_DESCRIPTION" });
+  }
+  return value.trim();
+}
+function cleanTags(value) {
+  if (value === void 0 || value === null) return [];
+  if (!Array.isArray(value) || value.length > MAX_TAGS) {
+    throw new McpToolError(`\u97F3\u8272\u6807\u7B7E\u9700\u4E3A\u6570\u7EC4\uFF0C\u6700\u591A ${MAX_TAGS} \u4E2A\u3002`, { code: "INVALID_VOICE_TAGS" });
+  }
+  const tags = [], seen = /* @__PURE__ */ new Set();
+  for (const item of value) {
+    if (typeof item !== "string" || !item.trim() || item.trim().length > MAX_TAG_LENGTH || /[\u0000-\u001f\u007f]/u.test(item)) {
+      throw new McpToolError(`\u6BCF\u4E2A\u6807\u7B7E\u9700\u4E3A 1 \u5230 ${MAX_TAG_LENGTH} \u4E2A\u5B57\u7B26\uFF0C\u4E14\u4E0D\u80FD\u5305\u542B\u63A7\u5236\u5B57\u7B26\u3002`, { code: "INVALID_VOICE_TAGS" });
+    }
+    const tag = item.trim(), key = tag.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      tags.push(tag);
+    }
+  }
+  return tags;
+}
+async function loadVoiceAliases(profileDir = resolveVoiceProfileDir()) {
+  const file = voiceAliasesPath(profileDir);
+  let raw;
+  try {
+    raw = await fs.readFile(file, "utf8");
+  } catch (error2) {
+    if (error2?.code === "ENOENT") return {};
+    throw new McpToolError("\u672C\u5730\u97F3\u8272\u540D\u79F0\u6620\u5C04\u65E0\u6CD5\u8BFB\u53D6\u3002", { code: "VOICE_ALIAS_IO_ERROR" });
+  }
+  if (Buffer.byteLength(raw) > MAX_FILE_BYTES) throw new McpToolError("\u672C\u5730\u97F3\u8272\u540D\u79F0\u6620\u5C04\u8FC7\u5927\u3002", { code: "VOICE_ALIAS_IO_ERROR" });
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed?.schemaVersion !== 1 || !parsed.aliases || typeof parsed.aliases !== "object" || Array.isArray(parsed.aliases)) throw new Error();
+    const aliases = {};
+    for (const [voiceId, metadata] of Object.entries(parsed.aliases)) {
+      const id2 = cleanVoiceId(voiceId);
+      aliases[id2] = {
+        name: cleanAlias(metadata?.name),
+        description: cleanDescription(metadata?.description),
+        tags: cleanTags(metadata?.tags),
+        updatedAt: typeof metadata?.updatedAt === "string" ? metadata.updatedAt : ""
+      };
+    }
+    return aliases;
+  } catch {
+    throw new McpToolError("\u672C\u5730\u97F3\u8272\u540D\u79F0\u6620\u5C04\u5DF2\u635F\u574F\uFF0C\u8BF7\u4FEE\u590D\u6216\u5220\u9664\u540E\u91CD\u8BD5\u3002", { code: "VOICE_ALIAS_CORRUPT" });
+  }
+}
+async function resolveVoiceReference(reference, profileDir = resolveVoiceProfileDir()) {
+  const value = typeof reference === "string" ? reference.trim() : "";
+  if (!value) return { id: "", name: "", description: "", tags: [] };
+  const aliases = await loadVoiceAliases(profileDir);
+  if (aliases[value]) {
+    const { name, description, tags } = aliases[value];
+    return { id: value, name, description, tags };
+  }
+  const folded = value.toLowerCase();
+  for (const [id2, metadata] of Object.entries(aliases)) {
+    if (metadata.name.toLowerCase() === folded) {
+      return { id: id2, name: metadata.name, description: metadata.description, tags: metadata.tags };
+    }
+  }
+  return { id: value, name: "", description: "", tags: [] };
+}
+async function applyVoiceAliases(voices, profileDir = resolveVoiceProfileDir()) {
+  const aliases = await loadVoiceAliases(profileDir);
+  return voices.map((voice) => {
+    const id2 = voice.id ?? voice.voice_id;
+    const metadata = id2 && aliases[id2];
+    return {
+      ...voice,
+      id: id2,
+      ...metadata ? {
+        name: metadata.name,
+        alias_name: metadata.name,
+        voice_name: metadata.name,
+        description: metadata.description,
+        tags: metadata.tags
+      } : {}
+    };
+  });
+}
+
 // src/config.js
 var MODES = ["stepplan", "openapi"];
 var RESPONSE_FORMATS = ["mp3", "wav", "flac", "opus", "pcm"];
@@ -17201,11 +17316,11 @@ var DEFAULT_BASE_URLS = {
   openapi: "https://api.stepfun.com/v1"
 };
 var API_KEY_ENV_CANDIDATES = ["STEP_API_KEY", "STEPFUN_API_KEY", "DFSC_STEP_PLAN_API_KEY"];
-var PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath2(import.meta.url)), "..");
+var PLUGIN_ROOT = path2.resolve(path2.dirname(fileURLToPath2(import.meta.url)), "..");
 var MAX_CONFIG_BYTES = 64 * 1024;
 var MAX_ENV_FILE_BYTES = 128 * 1024;
 function packageUrlFor(pluginRoot) {
-  return new URL("./", pathToFileURL(path.join(path.resolve(pluginRoot), "package.json")));
+  return new URL("./", pathToFileURL(path2.join(path2.resolve(pluginRoot), "package.json")));
 }
 function firstNonEmpty(source, names) {
   for (const name of names) {
@@ -17222,18 +17337,18 @@ function normalizeMode(raw) {
   return mode;
 }
 function isInside(root, target) {
-  const relative = path.relative(path.resolve(root), path.resolve(target));
-  return relative === "" || !relative.startsWith("..") && !path.isAbsolute(relative);
+  const relative = path2.relative(path2.resolve(root), path2.resolve(target));
+  return relative === "" || !relative.startsWith("..") && !path2.isAbsolute(relative);
 }
 function installedProfileDir(pluginRoot = PLUGIN_ROOT) {
-  const parent = path.dirname(path.resolve(pluginRoot));
-  return path.basename(parent) === "plugins" ? path.dirname(parent) : null;
+  const parent = path2.dirname(path2.resolve(pluginRoot));
+  return path2.basename(parent) === "plugins" ? path2.dirname(parent) : null;
 }
 function isManagedInstall(pluginRoot = PLUGIN_ROOT) {
   const root = installedProfileDir(pluginRoot);
   if (!root) return false;
   try {
-    statSync(path.join(root, "desktop-plugins"));
+    statSync(path2.join(root, "desktop-plugins"));
     return true;
   } catch {
     return false;
@@ -17241,7 +17356,7 @@ function isManagedInstall(pluginRoot = PLUGIN_ROOT) {
 }
 function resolveOutputDir(outputDir, managed) {
   if (typeof outputDir === "string" && outputDir.trim() !== "") {
-    const resolved = path.resolve(outputDir.trim());
+    const resolved = path2.resolve(outputDir.trim());
     if (managed && isInside(PLUGIN_ROOT, resolved)) {
       throw new McpToolError(
         `\u8F93\u51FA\u76EE\u5F55\u4E0D\u80FD\u4F4D\u4E8E\u63D2\u4EF6\u5305\u5185\uFF08\u4F1A\u7834\u574F\u5B89\u88C5\u5B8C\u6574\u6027\u6821\u9A8C\uFF09\uFF1A${resolved}`,
@@ -17250,9 +17365,9 @@ function resolveOutputDir(outputDir, managed) {
     }
     return resolved;
   }
-  return managed ? path.join(os.tmpdir(), "dfsc-stepaudio-output") : path.join(PLUGIN_ROOT, "output");
+  return managed ? path2.join(os2.tmpdir(), "dfsc-stepaudio-output") : path2.join(PLUGIN_ROOT, "output");
 }
-function buildConfig(fields) {
+function buildConfig(fields, profileDir = resolveVoiceProfileDir()) {
   const pick2 = (value) => typeof value === "string" && value.trim() !== "" ? value.trim() : void 0;
   const mode = normalizeMode(pick2(fields.mode));
   const baseUrl = (pick2(fields.baseUrl) || DEFAULT_BASE_URLS[mode]).replace(/\/+$/, "");
@@ -17282,7 +17397,8 @@ function buildConfig(fields) {
     instruction: pick2(fields.instruction) || "",
     managed: fields.managed === true,
     revision: fields.revision ?? null,
-    pluginRoot: PLUGIN_ROOT
+    pluginRoot: PLUGIN_ROOT,
+    profileDir
   };
 }
 function managedFailure() {
@@ -17293,10 +17409,10 @@ function managedFailure() {
 }
 async function loadManagedConfig(pluginRoot) {
   const reader = new ConfigurationReader(packageUrlFor(pluginRoot));
-  const bindingPath = path.join(reader.root, "desktop-plugins", "bindings", `${reader.folder}.json`);
+  const bindingPath = path2.join(reader.root, "desktop-plugins", "bindings", `${reader.folder}.json`);
   let hasBinding = false;
   try {
-    await fs.access(bindingPath);
+    await fs2.access(bindingPath);
     hasBinding = true;
   } catch {
     hasBinding = false;
@@ -17340,23 +17456,23 @@ async function loadManagedConfig(pluginRoot) {
 function privateConfigCandidates(env = process.env, pluginRoot = PLUGIN_ROOT) {
   const candidates = [];
   if (typeof env.STEPAUDIO_CONFIG_PATH === "string" && env.STEPAUDIO_CONFIG_PATH.trim() !== "") {
-    candidates.push(path.resolve(env.STEPAUDIO_CONFIG_PATH.trim()));
+    candidates.push(path2.resolve(env.STEPAUDIO_CONFIG_PATH.trim()));
   }
-  const profile = typeof env.STEPAUDIO_PROFILE_DIR === "string" && env.STEPAUDIO_PROFILE_DIR.trim() !== "" ? path.resolve(env.STEPAUDIO_PROFILE_DIR.trim()) : installedProfileDir(pluginRoot);
-  if (profile) candidates.push(path.join(profile, "stepaudio", "config.json"));
+  const profile = typeof env.STEPAUDIO_PROFILE_DIR === "string" && env.STEPAUDIO_PROFILE_DIR.trim() !== "" ? path2.resolve(env.STEPAUDIO_PROFILE_DIR.trim()) : installedProfileDir(pluginRoot);
+  if (profile) candidates.push(path2.join(profile, "stepaudio", "config.json"));
   return candidates;
 }
 async function readBoundedText(filePath, limit, label) {
   let info;
   try {
-    info = await fs.stat(filePath);
+    info = await fs2.stat(filePath);
   } catch {
     throw new McpToolError(`${label}\u4E0D\u5B58\u5728\uFF1A${filePath}`, { code: "CONFIG_ERROR" });
   }
   if (!info.isFile() || info.size > limit) {
     throw new McpToolError(`${label}\u4E0D\u662F\u53EF\u8BFB\u53D6\u7684\u6587\u4EF6\u6216\u8D85\u8FC7\u5927\u5C0F\u4E0A\u9650\uFF1A${filePath}`, { code: "CONFIG_ERROR" });
   }
-  return fs.readFile(filePath, "utf8");
+  return fs2.readFile(filePath, "utf8");
 }
 function missingConfigError(placeholderSeen, candidates) {
   const expected = candidates[0] ?? "<profile>/stepaudio/config.json";
@@ -17382,13 +17498,13 @@ async function loadConfig(env = process.env, options = {}) {
       voice: env.STEPAUDIO_VOICE,
       instruction: env.STEPAUDIO_INSTRUCTION,
       responseFormat: env.STEPAUDIO_RESPONSE_FORMAT
-    });
+    }, resolveVoiceProfileDir(env));
   }
   const candidates = privateConfigCandidates(env, pluginRoot);
   const existing = [];
   for (const candidate of candidates) {
     try {
-      await fs.access(candidate);
+      await fs2.access(candidate);
       existing.push(candidate);
     } catch {
     }
@@ -17420,7 +17536,7 @@ async function loadConfig(env = process.env, options = {}) {
   if (typeof parsed.envFile !== "string" || parsed.envFile.trim() === "") {
     throw new McpToolError(`\u79C1\u5BC6\u914D\u7F6E\u7F3A\u5C11 envFile \u5B57\u6BB5\uFF1A${configPath}`, { code: "CONFIG_ERROR" });
   }
-  const envFile = path.resolve(parsed.envFile.trim());
+  const envFile = path2.resolve(parsed.envFile.trim());
   if (isInside(pluginRoot, envFile)) {
     throw new McpToolError(
       `\u79C1\u5BC6 env \u6587\u4EF6\u5FC5\u987B\u4F4D\u4E8E\u63D2\u4EF6\u76EE\u5F55\u4E4B\u5916\uFF08\u5F53\u524D\u6307\u5411\u63D2\u4EF6\u76EE\u5F55\u5185\uFF09\uFF1A${envFile}`,
@@ -17444,12 +17560,12 @@ async function loadConfig(env = process.env, options = {}) {
     voice: settings.STEPAUDIO_VOICE,
     instruction: settings.STEPAUDIO_INSTRUCTION,
     responseFormat: settings.STEPAUDIO_RESPONSE_FORMAT
-  });
+  }, resolveVoiceProfileDir(env));
 }
 
 // src/client.js
-import { promises as fs2 } from "node:fs";
-import path2 from "node:path";
+import { promises as fs3 } from "node:fs";
+import path3 from "node:path";
 var StepAudioClient = class {
   constructor(config2) {
     this.baseUrl = config2.baseUrl;
@@ -17528,10 +17644,10 @@ var StepAudioClient = class {
   }
   /** 上传参考音频（purpose=storage，mp3/wav，复刻用 5–10 秒），返回 File 对象。 */
   async uploadFile(filePath, purpose = "storage") {
-    const buffer = await fs2.readFile(filePath);
+    const buffer = await fs3.readFile(filePath);
     const form = new FormData();
     form.append("purpose", purpose);
-    form.append("file", new Blob([buffer]), path2.basename(filePath));
+    form.append("file", new Blob([buffer]), path3.basename(filePath));
     return this.#request("\u4E0A\u4F20\u53C2\u8003\u97F3\u9891", `${this.baseUrl}/files`, { method: "POST", form });
   }
 };
@@ -17545,8 +17661,8 @@ __export(text_to_speech_exports, {
 import { stat } from "node:fs/promises";
 
 // src/lib/fs-utils.js
-import { promises as fs3 } from "node:fs";
-import path3 from "node:path";
+import { promises as fs4 } from "node:fs";
+import path4 from "node:path";
 var FORMAT_EXTENSIONS = {
   mp3: "mp3",
   wav: "wav",
@@ -17560,15 +17676,15 @@ function defaultFileName(format) {
   return `tts-${stamp}.${ext}`;
 }
 function resolveOutputPath(outputDir, outputPath, format) {
-  const target = outputPath ? path3.resolve(outputPath) : path3.join(path3.resolve(outputDir), defaultFileName(format));
+  const target = outputPath ? path4.resolve(outputPath) : path4.join(path4.resolve(outputDir), defaultFileName(format));
   return target;
 }
 function assertOutputOutsidePackage(filePath, pluginRoot, managed) {
   if (!managed) return filePath;
-  const root = path3.resolve(pluginRoot);
-  const target = path3.resolve(filePath);
-  const relative = path3.relative(root, target);
-  if (relative === "" || !relative.startsWith("..") && !path3.isAbsolute(relative)) {
+  const root = path4.resolve(pluginRoot);
+  const target = path4.resolve(filePath);
+  const relative = path4.relative(root, target);
+  if (relative === "" || !relative.startsWith("..") && !path4.isAbsolute(relative)) {
     throw new McpToolError(
       `\u8F93\u51FA\u8DEF\u5F84\u4E0D\u80FD\u4F4D\u4E8E\u63D2\u4EF6\u5305\u5185\uFF08\u4F1A\u7834\u574F\u5B89\u88C5\u5B8C\u6574\u6027\u6821\u9A8C\uFF09\uFF1A${target}`,
       { code: "INVALID_ARGS" }
@@ -17577,11 +17693,11 @@ function assertOutputOutsidePackage(filePath, pluginRoot, managed) {
   return target;
 }
 async function ensureDirFor(filePath) {
-  await fs3.mkdir(path3.dirname(filePath), { recursive: true });
+  await fs4.mkdir(path4.dirname(filePath), { recursive: true });
 }
 async function writeBuffer(filePath, buffer) {
   await ensureDirFor(filePath);
-  await fs3.writeFile(filePath, buffer);
+  await fs4.writeFile(filePath, buffer);
   return filePath;
 }
 
@@ -17978,18 +18094,27 @@ function hostError(error2) {
   const hint = HOST_ERROR_HINTS[code];
   return new McpToolError(hint ? `\u5BBF\u4E3B TTS \u8C03\u7528\u5931\u8D25\uFF1A${hint}\uFF08${code}\uFF09` : `\u5BBF\u4E3B TTS \u8C03\u7528\u5931\u8D25\uFF1A${code}`, { code });
 }
+async function reportProgress(ctx, stage, message) {
+  if (typeof ctx.onProgress !== "function") return;
+  try {
+    await ctx.onProgress({ stage, message });
+  } catch {
+  }
+}
 async function synthesizeViaHost(args, ctx) {
   const text2 = String(args.text ?? "");
   if (text2.trim() === "") throw new McpToolError("text \u4E0D\u80FD\u4E3A\u7A7A", { code: "INVALID_ARGS" });
   if (text2.length > 1e3) {
     throw new McpToolError(`text \u8D85\u957F\uFF1A${text2.length} \u5B57\u7B26\uFF0C\u4E0A\u9650 1000`, { code: "INVALID_ARGS" });
   }
-  const voice = String(args.voice ?? "").trim();
-  if (voice === "") {
-    throw new McpToolError("\u8DDF\u968F\u6A21\u5F0F\u4E0B\u8BF7\u6309\u6B21\u6307\u5B9A voice\uFF08\u97F3\u8272 ID\uFF1B\u53EF\u5728\u72EC\u7ACB\u6A21\u5F0F\u4E0B\u7528 list_voices \u67E5\u8BE2\uFF09", {
+  const requestedVoice = String(args.voice ?? "").trim();
+  if (requestedVoice === "") {
+    throw new McpToolError("\u8DDF\u968F\u6A21\u5F0F\u4E0B\u8BF7\u6309\u6B21\u6307\u5B9A voice\uFF08\u97F3\u8272 ID \u6216\u672C\u5730\u522B\u540D\uFF1B\u53EF\u5728\u72EC\u7ACB\u6A21\u5F0F\u4E0B\u7528 list_voices \u67E5\u8BE2\uFF09", {
       code: "INVALID_ARGS"
     });
   }
+  const resolvedVoice = await resolveVoiceReference(requestedVoice, ctx.config?.profileDir);
+  const voice = resolvedVoice.id;
   const format = String(args.response_format ?? "mp3").toLowerCase();
   if (!Object.hasOwn(FOLLOW_FORMATS, format)) {
     throw new McpToolError(`\u8DDF\u968F\u6A21\u5F0F\u4EC5\u652F\u6301 mp3/wav/pcm\uFF0C\u5F53\u524D\u4E3A ${format}`, { code: "INVALID_ARGS" });
@@ -18013,6 +18138,7 @@ async function synthesizeViaHost(args, ctx) {
   );
   let result;
   try {
+    await reportProgress(ctx, "waiting", "\u6B63\u5728\u7B49\u5F85\u5BBF\u4E3B\u751F\u6210\u97F3\u9891\u2026");
     result = await host.invoke({
       requestId: newRequestId(),
       revision: context.revision,
@@ -18022,7 +18148,9 @@ async function synthesizeViaHost(args, ctx) {
   } catch (error2) {
     throw hostError(error2);
   }
+  await reportProgress(ctx, "received", "\u97F3\u9891\u5DF2\u751F\u6210\uFF0C\u6B63\u5728\u51C6\u5907\u4FDD\u5B58\u2026");
   const buffer = Buffer.from(result.data, "base64");
+  await reportProgress(ctx, "saving", "\u6B63\u5728\u4FDD\u5B58\u97F3\u9891\u6587\u4EF6\u2026");
   await writeBuffer(filePath, buffer);
   const { size } = await stat(filePath);
   return textResult({
@@ -18032,6 +18160,7 @@ async function synthesizeViaHost(args, ctx) {
     response_format: format,
     mime_type: result.mimeType,
     voice,
+    voice_name: resolvedVoice.name || void 0,
     model: tts.model,
     channel: tts.channel,
     region: tts.region,
@@ -18046,7 +18175,7 @@ var definition = {
     type: "object",
     properties: {
       text: { type: "string", description: "\u8981\u5408\u6210\u7684\u6587\u672C\uFF0C\u6700\u5927 1000 \u5B57\u7B26\u3002\u62EC\u53F7 () \u5185\u5185\u5BB9\u4F5C\u4E3A\u6307\u4EE4\u5904\u7406\u3001\u4E0D\u53D1\u97F3\u3002" },
-      voice: { type: "string", description: "\u97F3\u8272 ID\uFF08\u5B98\u65B9\u6216\u5DF2\u590D\u523B\uFF0C\u53EF\u7528 list_voices \u67E5\u8BE2\uFF09\u3002\u7F3A\u7701\u65F6\u4F7F\u7528\u914D\u7F6E\u4E2D\u7684\u9ED8\u8BA4\u97F3\u8272\u3002" },
+      voice: { type: "string", description: "\u97F3\u8272 ID \u6216\u672C\u5730\u522B\u540D\uFF08\u4F8B\u5982\u201C\u5C0F\u5CAB\u6700\u7EC8\u7248\u201D\uFF09\uFF1B\u53EF\u7528 list_voices \u67E5\u8BE2\u3002\u7F3A\u7701\u65F6\u4F7F\u7528\u914D\u7F6E\u4E2D\u7684\u9ED8\u8BA4\u97F3\u8272\u3002" },
       model: { type: "string", description: "\u6A21\u578B\uFF0C\u5982 stepaudio-2.5-tts / stepaudio-3-tts / step-tts-2 / step-tts-mini\uFF1B\u7F3A\u7701\u7528\u914D\u7F6E\u503C\u3002" },
       instruction: { type: "string", description: "\u5168\u5C40\u81EA\u7136\u8BED\u8A00\u6307\u5BFC\uFF08\u60C5\u7EEA\u57FA\u8C03\u3001\u4EBA\u8BBE\uFF09\uFF0Cstepaudio-2.5-tts \u4E0A\u9650 200 \u5B57\u7B26\uFF1B\u7F3A\u7701\u7528\u914D\u7F6E\u503C\u3002" },
       response_format: { type: "string", enum: RESPONSE_FORMATS2, description: "\u97F3\u9891\u683C\u5F0F\uFF0C\u7F3A\u7701\u7528\u914D\u7F6E\u503C\uFF08\u9ED8\u8BA4 mp3\uFF09\u3002" },
@@ -18067,10 +18196,12 @@ async function handler(args, ctx) {
   if (text2.length > 1e3) {
     throw new McpToolError(`text \u8D85\u957F\uFF1A${text2.length} \u5B57\u7B26\uFF0C\u4E0A\u9650 1000`, { code: "INVALID_ARGS" });
   }
-  const voice = (String(args.voice ?? "").trim() || config2.voice || "").trim();
-  if (voice === "") {
-    throw new McpToolError("voice \u4E0D\u80FD\u4E3A\u7A7A\uFF1A\u8BF7\u6309\u6B21\u6307\u5B9A\uFF0C\u6216\u5728\u914D\u7F6E\u4E2D\u8BBE\u7F6E\u9ED8\u8BA4\u97F3\u8272", { code: "INVALID_ARGS" });
+  const requestedVoice = (String(args.voice ?? "").trim() || config2.voice || "").trim();
+  if (requestedVoice === "") {
+    throw new McpToolError("voice \u4E0D\u80FD\u4E3A\u7A7A\uFF1A\u8BF7\u6309\u6B21\u6307\u5B9A\u97F3\u8272 ID \u6216\u672C\u5730\u522B\u540D\uFF0C\u6216\u5728\u914D\u7F6E\u4E2D\u8BBE\u7F6E\u9ED8\u8BA4\u97F3\u8272", { code: "INVALID_ARGS" });
   }
+  const resolvedVoice = await resolveVoiceReference(requestedVoice, ctx.config?.profileDir);
+  const voice = resolvedVoice.id;
   const model = args.model ?? config2.model;
   const instruction = args.instruction ?? config2.instruction;
   if (instruction !== void 0 && instruction !== "") {
@@ -18099,7 +18230,9 @@ async function handler(args, ctx) {
     config2.pluginRoot,
     config2.managed
   );
+  await reportProgress(ctx, "waiting", "\u6B63\u5728\u7B49\u5F85 StepAudio \u751F\u6210\u97F3\u9891\u2026");
   const result = await client.createSpeech(params);
+  await reportProgress(ctx, "received", "\u97F3\u9891\u5DF2\u751F\u6210\uFF0C\u6B63\u5728\u51C6\u5907\u4FDD\u5B58\u2026");
   if (result.kind === "url") {
     return textResult({
       kind: "url",
@@ -18110,6 +18243,7 @@ async function handler(args, ctx) {
       subtitles: result.subtitles
     });
   }
+  await reportProgress(ctx, "saving", "\u6B63\u5728\u4FDD\u5B58\u97F3\u9891\u6587\u4EF6\u2026");
   await writeBuffer(filePath, result.buffer);
   const { size } = await stat(filePath);
   return textResult({
@@ -18118,7 +18252,8 @@ async function handler(args, ctx) {
     bytes: size,
     response_format: responseFormat,
     model,
-    voice
+    voice,
+    voice_name: resolvedVoice.name || void 0
   });
 }
 
@@ -18128,10 +18263,10 @@ __export(list_voices_exports, {
   definition: () => definition2,
   handler: () => handler2
 });
-import { promises as fs4 } from "node:fs";
-import path4 from "node:path";
+import { promises as fs5 } from "node:fs";
+import path5 from "node:path";
 async function loadLocalCatalog(pluginRoot) {
-  const raw = await fs4.readFile(path4.join(pluginRoot, "data", "system-voices.json"), "utf8");
+  const raw = await fs5.readFile(path5.join(pluginRoot, "data", "system-voices.json"), "utf8");
   const parsed = JSON.parse(raw);
   return parsed.voices.map((id2) => ({
     id: id2,
@@ -18140,30 +18275,30 @@ async function loadLocalCatalog(pluginRoot) {
     scene: parsed["voices-details"]?.[id2]?.recommended_scene ?? ""
   }));
 }
-async function listOfficial(client, pluginRoot) {
+async function listOfficial(client, pluginRoot, profileDir) {
   try {
     const result = await client.systemVoices("step-tts-2");
     const details = result["voices-details"] ?? {};
     return {
       source: "api",
-      voices: result.voices.map((id2) => ({
+      voices: await applyVoiceAliases(result.voices.map((id2) => ({
         id: id2,
         name: details[id2]?.["voice-name"] ?? "",
         description: details[id2]?.["voice-description"] ?? "",
         scene: details[id2]?.recommended_scene ?? ""
-      }))
+      })), profileDir)
     };
   } catch {
-    return { source: "local-catalog", voices: await loadLocalCatalog(pluginRoot) };
+    return { source: "local-catalog", voices: await applyVoiceAliases(await loadLocalCatalog(pluginRoot), profileDir) };
   }
 }
-async function listCloned(client, { limit, order }) {
+async function listCloned(client, { limit, order }, profileDir) {
   const result = await client.listClonedVoices({ limit, order });
-  return { source: "api", voices: result.data ?? [] };
+  return { source: "api", voices: await applyVoiceAliases(result.data ?? [], profileDir) };
 }
 var definition2 = {
   name: "list_voices",
-  description: "\u5217\u51FA\u53EF\u7528\u97F3\u8272\uFF1A\u5B98\u65B9\u97F3\u8272\uFF08\u542B\u540D\u79F0/\u63CF\u8FF0/\u63A8\u8350\u573A\u666F\uFF09\u548C\u5DF2\u590D\u523B\u97F3\u8272\u3002\u5B98\u65B9\u97F3\u8272\u4F18\u5148\u8D70\u4E0A\u6E38\u63A5\u53E3\uFF0C\u4E0D\u53EF\u7528\u65F6\u56DE\u9000\u5230\u5185\u7F6E\u76EE\u5F55\u3002",
+  description: "\u5217\u51FA\u53EF\u7528\u97F3\u8272\uFF1A\u5B98\u65B9\u97F3\u8272\uFF08\u542B\u540D\u79F0/\u63CF\u8FF0/\u63A8\u8350\u573A\u666F\uFF09\u548C\u5DF2\u590D\u523B\u97F3\u8272\u3002\u5DF2\u590D\u523B\u97F3\u8272\u4F1A\u5E26\u4E0A\u7528\u6237\u5728\u672C\u673A\u914D\u7F6E\u7684\u540D\u79F0\u3001\u63CF\u8FF0\u548C\u6807\u7B7E\uFF0C\u53EF\u76F4\u63A5\u7528\u4E8E text_to_speech\u3002\u5B98\u65B9\u97F3\u8272\u4F18\u5148\u8D70\u4E0A\u6E38\u63A5\u53E3\uFF0C\u4E0D\u53EF\u7528\u65F6\u56DE\u9000\u5230\u5185\u7F6E\u76EE\u5F55\u3002",
   inputSchema: {
     type: "object",
     properties: {
@@ -18182,17 +18317,18 @@ async function handler2(args, ctx) {
   const scope = args.scope ?? "official";
   const page = cleanParams({ limit: args.limit, order: args.order });
   const pluginRoot = ctx.config.pluginRoot;
+  const profileDir = ctx.config.profileDir;
   if (scope === "cloned") {
-    return textResult({ cloned: await listCloned(client, page) });
+    return textResult({ cloned: await listCloned(client, page, profileDir) });
   }
   if (scope === "all") {
     const [official, cloned] = await Promise.all([
-      listOfficial(client, pluginRoot),
-      listCloned(client, page).catch((error2) => ({ source: "error", error: error2.message }))
+      listOfficial(client, pluginRoot, profileDir),
+      listCloned(client, page, profileDir).catch((error2) => ({ source: "error", error: error2.message }))
     ]);
     return textResult({ official, cloned });
   }
-  return textResult({ official: await listOfficial(client, pluginRoot) });
+  return textResult({ official: await listOfficial(client, pluginRoot, profileDir) });
 }
 
 // src/tools/clone-voice.js
@@ -18202,7 +18338,7 @@ __export(clone_voice_exports, {
   handler: () => handler3
 });
 import { access } from "node:fs/promises";
-import path5 from "node:path";
+import path6 from "node:path";
 var ALLOWED_EXTENSIONS = [".mp3", ".wav"];
 var CLONE_MODELS = ["stepaudio-2.5-tts", "step-tts-2", "step-tts-mini"];
 var definition3 = {
@@ -18242,13 +18378,13 @@ async function handler3(args, ctx) {
   let fileId = args.file_id?.trim();
   let uploaded;
   if (hasPath) {
-    const audioPath = path5.resolve(args.audio_path.trim());
+    const audioPath = path6.resolve(args.audio_path.trim());
     try {
       await access(audioPath);
     } catch {
       throw new McpToolError(`\u53C2\u8003\u97F3\u9891\u4E0D\u5B58\u5728\uFF1A${audioPath}`, { code: "INVALID_ARGS" });
     }
-    const ext = path5.extname(audioPath).toLowerCase();
+    const ext = path6.extname(audioPath).toLowerCase();
     if (!ALLOWED_EXTENSIONS.includes(ext)) {
       throw new McpToolError(
         `\u4E0D\u652F\u6301\u7684\u53C2\u8003\u97F3\u9891\u683C\u5F0F "${ext || "(\u65E0\u6269\u5C55\u540D)"}"\uFF0C\u4EC5\u652F\u6301 ${ALLOWED_EXTENSIONS.join(" / ")}\uFF08\u65F6\u957F 5~10 \u79D2\uFF09`,
@@ -18290,10 +18426,10 @@ async function handler3(args, ctx) {
 
 // src/index.js
 var TOOLS = [text_to_speech_exports, list_voices_exports, clone_voice_exports];
-var SERVER_INFO = { name: "dfsc-stepaudio", version: "0.3.2" };
+var SERVER_INFO = { name: "dfsc-stepaudio", version: "0.4.0" };
 var PLUGIN_ID = "dfsc-stepaudio";
 var HOST_CONSUMER = "stepaudio";
-var PLUGIN_ROOT2 = path6.resolve(path6.dirname(fileURLToPath3(import.meta.url)), "..");
+var PLUGIN_ROOT2 = path7.resolve(path7.dirname(fileURLToPath3(import.meta.url)), "..");
 var FOLLOW_ONLY_NOTICE = "\u5F53\u524D\u4E3A\u5BBF\u4E3B\u8DDF\u968F\u6A21\u5F0F\uFF1A\u4EC5 text_to_speech \u53EF\u7528\uFF08broker model.tts\uFF0C\u9996\u6B21\u5408\u6210\u9700\u5BBF\u4E3B\u6388\u6743\uFF09\uFF1Blist_voices / clone_voice \u9700\u8981\u72EC\u7ACB\u6A21\u5F0F\u7684 API Key \u914D\u7F6E\u3002";
 var NO_MODEL_SOURCE_NOTICE = "\u5F53\u524D\u5BBF\u4E3B\u672A\u7ED9 text_to_speech \u5206\u914D\u6A21\u578B\u6765\u6E90\u3002\u8BF7\u5728\u63D2\u4EF6\u4E2D\u5FC3\u4E3A\u8BED\u97F3\u5408\u6210\u9009\u62E9 Step Plan\u3001\u5F00\u653E\u5E73\u53F0 API \u6216\u72EC\u7ACB\u914D\u7F6E\u540E\u91CD\u542F\u4F1A\u8BDD\u3002";
 function log(message) {

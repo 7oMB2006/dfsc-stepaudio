@@ -3,6 +3,7 @@ import { assertOutputOutsidePackage, resolveOutputPath, writeBuffer } from '../l
 import { McpToolError } from '../lib/errors.js';
 import { HostClientError, newRequestId } from '../lib/host-client/client.mjs';
 import { cleanParams, textResult } from './shared.js';
+import { resolveVoiceReference } from '../lib/voice-aliases.js';
 
 const RESPONSE_FORMATS = ['mp3', 'wav', 'flac', 'opus', 'pcm'];
 const SAMPLE_RATES = [8000, 16000, 22050, 24000, 48000];
@@ -35,6 +36,12 @@ function hostError(error) {
   return new McpToolError(hint ? `宿主 TTS 调用失败：${hint}（${code}）` : `宿主 TTS 调用失败：${code}`, { code });
 }
 
+async function reportProgress(ctx, stage, message) {
+  if (typeof ctx.onProgress !== 'function') return;
+  try { await ctx.onProgress({ stage, message }); }
+  catch { /* 进度上报失败不能影响合成本身。 */ }
+}
+
 /** 宿主跟随模式：text/voice/format 走 broker，base64 音频自行落盘。 */
 async function synthesizeViaHost(args, ctx) {
   const text = String(args.text ?? '');
@@ -42,12 +49,14 @@ async function synthesizeViaHost(args, ctx) {
   if (text.length > 1000) {
     throw new McpToolError(`text 超长：${text.length} 字符，上限 1000`, { code: 'INVALID_ARGS' });
   }
-  const voice = String(args.voice ?? '').trim();
-  if (voice === '') {
-    throw new McpToolError('跟随模式下请按次指定 voice（音色 ID；可在独立模式下用 list_voices 查询）', {
+  const requestedVoice = String(args.voice ?? '').trim();
+  if (requestedVoice === '') {
+    throw new McpToolError('跟随模式下请按次指定 voice（音色 ID 或本地别名；可在独立模式下用 list_voices 查询）', {
       code: 'INVALID_ARGS',
     });
   }
+  const resolvedVoice = await resolveVoiceReference(requestedVoice, ctx.config?.profileDir);
+  const voice = resolvedVoice.id;
   const format = String(args.response_format ?? 'mp3').toLowerCase();
   if (!Object.hasOwn(FOLLOW_FORMATS, format)) {
     throw new McpToolError(`跟随模式仅支持 mp3/wav/pcm，当前为 ${format}`, { code: 'INVALID_ARGS' });
@@ -73,6 +82,7 @@ async function synthesizeViaHost(args, ctx) {
   );
   let result;
   try {
+    await reportProgress(ctx, 'waiting', '正在等待宿主生成音频…');
     result = await host.invoke({
       requestId: newRequestId(),
       revision: context.revision,
@@ -82,9 +92,11 @@ async function synthesizeViaHost(args, ctx) {
   } catch (error) {
     throw hostError(error);
   }
+  await reportProgress(ctx, 'received', '音频已生成，正在准备保存…');
 
   // 二进制音频的播放/命名/落盘由插件负责；不把 base64 当 URL 或已存路径
   const buffer = Buffer.from(result.data, 'base64');
+  await reportProgress(ctx, 'saving', '正在保存音频文件…');
   await writeBuffer(filePath, buffer);
   const { size } = await stat(filePath);
 
@@ -95,6 +107,7 @@ async function synthesizeViaHost(args, ctx) {
     response_format: format,
     mime_type: result.mimeType,
     voice,
+    voice_name: resolvedVoice.name || undefined,
     model: tts.model,
     channel: tts.channel,
     region: tts.region,
@@ -112,7 +125,7 @@ export const definition = {
     type: 'object',
     properties: {
       text: { type: 'string', description: '要合成的文本，最大 1000 字符。括号 () 内内容作为指令处理、不发音。' },
-      voice: { type: 'string', description: '音色 ID（官方或已复刻，可用 list_voices 查询）。缺省时使用配置中的默认音色。' },
+      voice: { type: 'string', description: '音色 ID 或本地别名（例如“小岫最终版”）；可用 list_voices 查询。缺省时使用配置中的默认音色。' },
       model: { type: 'string', description: '模型，如 stepaudio-2.5-tts / stepaudio-3-tts / step-tts-2 / step-tts-mini；缺省用配置值。' },
       instruction: { type: 'string', description: '全局自然语言指导（情绪基调、人设），stepaudio-2.5-tts 上限 200 字符；缺省用配置值。' },
       response_format: { type: 'string', enum: RESPONSE_FORMATS, description: '音频格式，缺省用配置值（默认 mp3）。' },
@@ -136,10 +149,12 @@ export async function handler(args, ctx) {
     throw new McpToolError(`text 超长：${text.length} 字符，上限 1000`, { code: 'INVALID_ARGS' });
   }
   // 默认值来自配置（插件中心设置 / env / CLI 私密配置），按次传参优先
-  const voice = (String(args.voice ?? '').trim() || config.voice || '').trim();
-  if (voice === '') {
-    throw new McpToolError('voice 不能为空：请按次指定，或在配置中设置默认音色', { code: 'INVALID_ARGS' });
+  const requestedVoice = (String(args.voice ?? '').trim() || config.voice || '').trim();
+  if (requestedVoice === '') {
+    throw new McpToolError('voice 不能为空：请按次指定音色 ID 或本地别名，或在配置中设置默认音色', { code: 'INVALID_ARGS' });
   }
+  const resolvedVoice = await resolveVoiceReference(requestedVoice, ctx.config?.profileDir);
+  const voice = resolvedVoice.id;
 
   const model = args.model ?? config.model;
   const instruction = args.instruction ?? config.instruction;
@@ -175,7 +190,9 @@ export async function handler(args, ctx) {
     config.managed,
   );
 
+  await reportProgress(ctx, 'waiting', '正在等待 StepAudio 生成音频…');
   const result = await client.createSpeech(params);
+  await reportProgress(ctx, 'received', '音频已生成，正在准备保存…');
 
   if (result.kind === 'url') {
     return textResult({
@@ -188,6 +205,7 @@ export async function handler(args, ctx) {
     });
   }
 
+  await reportProgress(ctx, 'saving', '正在保存音频文件…');
   await writeBuffer(filePath, result.buffer);
   const { size } = await stat(filePath);
 
@@ -198,5 +216,6 @@ export async function handler(args, ctx) {
     response_format: responseFormat,
     model,
     voice,
+    voice_name: resolvedVoice.name || undefined,
   });
 }

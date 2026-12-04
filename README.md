@@ -93,13 +93,41 @@ DFSC 1.0+（v018 运行时，1.0.0 起正式搭载）提供受限官方账户 TT
 - `text`：参考音频转写，建议传入；`preview` + `sample_text`：生成试听样本
 - 返回 `voice_id`（可直接作为 `text_to_speech` 的 `voice`）
 
+### 复刻音色本地信息
+
+在 WebUI 的「已复刻」音色卡上点「编辑」，可以给 `voice_id` 设置本地名称、描述和标签，例如把 `voice-tone-UJipnCO55M` 命名为「小岫最终版」，并添加「女声」「温柔」「电台」等标签。
+
+- 元数据保存在本机 profile 的 `stepaudio/voice-aliases.json`，不会修改官方资产。
+- `list_voices` 会返回本地名称、描述和标签，Agent 可据此选择音色。
+- Agent 可以直接说“用小岫最终版音色合成”，也可以继续传原始 `voice_id`。
+- 修改后无需重启：WebUI 保存时会立即刷新列表，MCP 下一次工具调用会重新读取本地元数据。
+- 「恢复默认」会删除这条本地映射。
+
+## 本地 WebUI 工作台
+
+0.4.0 附带可选的本地 WebUI，用于浏览 39 个官方音色、试听对比、调节语气、合成、播放和下载。它是独立进程，不随 MCP 自动启动，也不占用 DFSC 顶栏入口。
+
+```sh
+npm run build
+npm run webui
+```
+
+启动后打开终端打印的 `http://127.0.0.1:8871/?token=...` 地址。默认启用本机 token 鉴权，Key 只保存在 Node 服务端和私密配置中，不返回浏览器。
+
+- 音色库：搜索、筛选、试听、带入合成台
+- 合成台：文本、音色、模型、instruction、语速、音量、格式；分阶段进度与耗时展示
+- 试听区：自定义播放器，支持播放/暂停、拖动、静音、音量和键盘操作
+- 设置：独立模式连接与默认合成参数；DFSC 托管安装为只读
+
+常用参数：`--port 8871`、`--profile <私密目录>`、`--no-open`、`--no-token`。完整说明见 [docs/webui.md](docs/webui.md)。
+
 ## 开发
 
 作者路线：**官方 MCP SDK 开发 → esbuild 自包含打包 → 提交 `dist/` 产物 → 市场安装 → 插件目录外预置配置 → 预留更新**（宿主已支持检查式更新并保留配置）。
 
 ```sh
 npm install      # 仅开发依赖：@modelcontextprotocol/sdk 与 esbuild（用户机器不需要）
-npm test         # pretest 自动 npm run build，再跑 node --test（61 个用例）
+npm test         # pretest 自动 npm run build，再跑 node --test（88 个用例）
 npm run build    # 单独打包：esbuild src/index.js -> dist/index.mjs
 npm run smoke    # stdio 冒烟（启动 dist 产物）：initialize → tools/list → 错误路径
 node scripts/make-icon.mjs   # 重新生成 icon.png
@@ -122,6 +150,7 @@ node scripts/make-icon.mjs   # 重新生成 icon.png
 ## 文件、网络与费用
 
 - 语音合成会把输入文本和合成参数发送到所选服务。走 Broker 时使用 DFSC 已授权的账户与渠道；独立直连使用插件配置的端点和凭据，可能消耗套餐额度或产生按量费用。
+- 可选本地 WebUI 只监听 `127.0.0.1`，默认使用 token 鉴权；私密配置、token 和生成音频位于插件目录外的 profile 中。WebUI 不随 MCP 自动启动。
 - 音色复刻走独立连接。传入 `audio_path` 时，插件会读取该路径指向的本地参考音频并上传至所配置的服务；传入 `file_id` 时，使用服务端已有的文件，不再次读取或上传本地音频。请只提交有权使用并上传的音频。正式复刻可能收费。
 - `text_to_speech` 的 `output_path` 可以覆盖默认输出位置。插件会创建所需父目录，并可能覆盖同名文件。托管安装不允许将输出指向插件包内；默认输出目录不是文件访问边界，插件以当前系统用户权限读写。
 
@@ -130,7 +159,9 @@ node scripts/make-icon.mjs   # 重新生成 icon.png
 - ~~跟随 DFSC 模式：待宿主提供 StepAudio 桥接后实现~~ → **已实现**（0.3.0，见「跟随宿主模式」一节）
 - 流式合成（WebSocket `/realtime/audio` 或 SSE）
 - `voice_label`（情绪/风格/语言标签，step-tts 系列）
-- 配套技能（音色选择与 instruction 写法指引）
+- ~~配套技能（音色选择与 instruction 写法指引）~~
+- ~~本地 WebUI 工作台（音色库、试听、合成台、设置）~~ → **已实现（0.4.0）**
+- 后续：复刻工作流、Music/Gen 接入、批量与历史。
 
 ## 参考
 

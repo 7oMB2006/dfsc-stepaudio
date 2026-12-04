@@ -45,9 +45,9 @@ const MARKET_ENTRIES = [
   'step.plugin.json', 'dfsc.host.json', 'dfsc.plugin.json', 'dfsc.settings.json',
   'dist', 'data', 'README.md', 'CHANGELOG.md', 'LICENSE', 'UPSTREAM.md', 'icon.png',
   'provider.example', 'scripts/configure.mjs', 'src/lib/env-file.js', 'src/lib/errors.js',
-  'src/lib/host-client',
+  'src/lib/host-client', 'webui',
   'docs/dfsc-integration.md', 'docs/start.md', 'docs/voices.md',
-  'docs/recipes.md', 'docs/acceptance-runbook.md',
+  'docs/recipes.md', 'docs/acceptance-runbook.md', 'docs/webui.md',
 ];
 const marketFiles = files.filter((file) => MARKET_ENTRIES.some(
   (entry) => file === entry || file.startsWith(`${entry}/`),

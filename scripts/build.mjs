@@ -16,11 +16,13 @@ const output = join(root, 'dist');
 await mkdir(output, { recursive: true });
 // 0.3.2 起入口使用 .mjs，避免社区安装目录缺少 package.json 时被 Node 当作 CommonJS。
 await rm(join(output, 'index.js'), { force: true });
+await rm(join(output, 'webui-server.js'), { force: true });
 
 const result = await build({
   absWorkingDir: root,
-  entryPoints: ['src/index.js'],
-  outfile: join(output, 'index.mjs'),
+  entryPoints: { index: 'src/index.js', 'webui-server': 'src/webui/index.js' },
+  outdir: output,
+  outExtension: { '.js': '.mjs' },
   bundle: true,
   platform: 'node',
   format: 'esm',

@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StepAudio · 语音工作台</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <span class="brand"><img src="./icon.png" alt=""><span>StepAudio</span></span>
+      <span class="local-badge">本地工作台</span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div>
+        <p class="eyebrow">VOICE WORKSPACE</p>
+        <h1>把文字变成有温度的声音</h1>
+        <p class="hero-copy">浏览音色、试听对比、调节语气，一键合成并下载音频。所有配置只保存在本机。</p>
+      </div>
+      <img class="hero-visual" src="./hero-visual.svg" alt="">
+    </section>
+
+    <section id="token-panel" class="panel token-panel" hidden>
+      <h2>输入访问令牌</h2>
+      <p>启动 WebUI 的终端会打印带 token 的完整地址。也可以粘贴 token 继续。</p>
+      <form id="token-form">
+        <input id="token-input" type="password" autocomplete="off" placeholder="WebUI token" required>
+        <button class="primary" type="submit">进入工作台</button>
+      </form>
+    </section>
+
+    <div id="workspace" hidden>
+      <nav class="tabs" aria-label="工作台页面">
+        <button class="tab active" data-tab="voices">音色库</button>
+        <button class="tab" data-tab="synth">合成台</button>
+        <button class="tab" data-tab="settings">设置</button>
+      </nav>
+
+      <section class="tab-panel" id="tab-voices">
+        <div class="section-head">
+          <div>
+            <p class="section-index">01 · VOICE LIBRARY</p>
+            <h2>音色库</h2>
+            <p>选择音色后可直接试听，也可以带到合成台。</p>
+          </div>
+          <button id="refresh-voices" class="secondary" type="button">刷新音色</button>
+        </div>
+        <div class="toolbar">
+          <input id="voice-search" type="search" placeholder="搜索名称、描述或场景">
+          <select id="voice-scope" aria-label="音色范围">
+            <option value="all">全部音色</option>
+            <option value="official">官方音色</option>
+            <option value="cloned">已复刻</option>
+          </select>
+        </div>
+        <div id="voice-grid" class="voice-grid"></div>
+        <p id="voices-empty" class="empty" hidden>没有找到匹配的音色。</p>
+        <p id="voices-status" class="status" role="status"></p>
+      </section>
+
+      <section class="tab-panel" id="tab-synth" hidden>
+        <div class="section-head">
+          <div>
+            <p class="section-index">02 · SYNTHESIS</p>
+            <h2>合成台</h2>
+            <p>设置文本、音色和语气，生成后可播放或下载。</p>
+          </div>
+        </div>
+        <div class="synth-layout">
+          <form id="synth-form" class="panel form-panel">
+            <label class="field">文本
+              <textarea id="synth-text" maxlength="1000" rows="7" placeholder="输入要合成的文字，最多 1000 字符。括号 () 内内容会作为指令处理。" required></textarea>
+              <span class="counter"><span id="text-count">0</span> / 1000</span>
+            </label>
+            <div class="field-grid">
+              <label class="field">音色
+                <select id="synth-voice" required></select>
+              </label>
+              <label class="field">模型
+                <select id="synth-model">
+                  <option value="stepaudio-2.5-tts">stepaudio-2.5-tts</option>
+                  <option value="stepaudio-3-tts">stepaudio-3-tts</option>
+                  <option value="step-tts-2">step-tts-2</option>
+                  <option value="step-tts-mini">step-tts-mini</option>
+                </select>
+              </label>
+              <label class="field">语气 / 语境
+                <input id="synth-instruction" maxlength="500" placeholder="例如：温暖、克制，像深夜电台">
+              </label>
+              <label class="field">格式
+                <select id="synth-format">
+                  <option value="mp3">MP3</option>
+                  <option value="wav">WAV</option>
+                  <option value="flac">FLAC</option>
+                  <option value="opus">OPUS</option>
+                  <option value="pcm">PCM</option>
+                </select>
+              </label>
+              <label class="field">语速 <span id="speed-value">1.00</span>
+                <input id="synth-speed" type="range" min="0.5" max="2" step="0.05" value="1">
+              </label>
+              <label class="field">音量 <span id="volume-value">1.00</span>
+                <input id="synth-volume" type="range" min="0.1" max="2" step="0.05" value="1">
+              </label>
+            </div>
+            <button class="primary wide" type="submit">生成语音</button>
+          </form>
+
+          <aside class="panel result-panel">
+            <h3>试听与下载</h3>
+            <div id="synth-empty" class="result-empty">
+              <div class="result-orbit" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+              <p>生成后会在这里显示音频播放器。</p>
+            </div>
+            <div id="synth-result" hidden>
+              <audio id="audio-player" preload="auto" hidden></audio>
+              <div id="audio-controls" class="audio-player" data-playing="false" data-muted="false" role="group" aria-label="音频播放控制">
+                <button id="audio-toggle" class="audio-play" type="button" aria-label="播放音频">
+                  <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                  <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+                </button>
+                <span id="audio-current" class="audio-time">0:00</span>
+                <input id="audio-seek" class="audio-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度" disabled>
+                <span id="audio-duration" class="audio-time">0:00</span>
+                <button id="audio-mute" class="audio-icon" type="button" aria-label="静音">
+                  <svg class="icon-volume" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4.03v8.05A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06A9 9 0 0 0 14 3.23z"/></svg>
+                  <svg class="icon-muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.59 3 2.7-2.7-1.41-1.41-2.7 2.7-2.7-2.7-1.41 1.41 2.7 2.7-2.7 2.7 1.41 1.41 2.7-2.7 2.7 2.7 1.41-1.41z"/></svg>
+                </button>
+                <input id="audio-volume" class="audio-volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="音量">
+              </div>
+              <div class="result-meta">
+                <strong id="result-voice">—</strong>
+                <span id="result-model">—</span>
+                <span id="result-size">—</span>
+              </div>
+              <a id="download-link" class="secondary wide" download>下载音频</a>
+            </div>
+            <div id="synth-progress" class="synth-progress" hidden>
+              <div class="progress-head">
+                <strong id="synth-progress-label">正在提交合成请求…</strong>
+                <span id="synth-progress-time">0 秒</span>
+              </div>
+              <div id="synth-progress-track" class="progress-track" role="progressbar" aria-label="语音合成进度" aria-valuemin="0" aria-valuemax="100">
+                <span></span>
+              </div>
+              <ol class="progress-steps">
+                <li data-stage="submitting"><span>1</span>提交请求</li>
+                <li data-stage="waiting"><span>2</span>等待生成</li>
+                <li data-stage="received"><span>3</span>音频已生成</li>
+                <li data-stage="saving"><span>4</span>保存文件</li>
+              </ol>
+            </div>
+            <p id="synth-status" class="status" role="status"></p>
+          </aside>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="tab-settings" hidden>
+        <div class="section-head">
+          <div>
+            <p class="section-index">03 · PREFERENCES</p>
+            <h2>设置</h2>
+            <p>配置模型连接和默认合成参数。Key 不会返回浏览器。</p>
+          </div>
+        </div>
+        <div class="settings-layout">
+          <form id="settings-form" class="panel form-panel settings-panel">
+          <div id="managed-notice" class="notice" hidden>当前为 DFSC 托管安装，请在插件中心修改配置。</div>
+          <div class="field-grid">
+            <label class="field">后端模式
+              <select id="setting-mode">
+                <option value="stepplan">Step Plan</option>
+                <option value="openapi">开放平台 / 自定义网关</option>
+              </select>
+            </label>
+            <label class="field">接口地址
+              <input id="setting-base-url" maxlength="512" placeholder="留空使用模式默认地址">
+            </label>
+            <label class="field">默认模型
+              <select id="setting-model">
+                <option value="stepaudio-2.5-tts">stepaudio-2.5-tts</option>
+                <option value="stepaudio-3-tts">stepaudio-3-tts</option>
+                <option value="step-tts-2">step-tts-2</option>
+                <option value="step-tts-mini">step-tts-mini</option>
+              </select>
+            </label>
+            <label class="field">API Key
+              <input id="setting-api-key" type="password" autocomplete="new-password" placeholder="留空保留已保存 Key">
+            </label>
+            <label class="field">输出目录
+              <input id="setting-output-dir" maxlength="4096" placeholder="留空使用默认目录">
+            </label>
+            <label class="field">默认音色 ID
+              <input id="setting-voice" maxlength="160" placeholder="例如 cixingnansheng">
+            </label>
+            <label class="field">默认语境
+              <input id="setting-instruction" maxlength="500" placeholder="例如：自然、亲切">
+            </label>
+            <label class="field">默认格式
+              <select id="setting-format">
+                <option value="mp3">MP3</option>
+                <option value="wav">WAV</option>
+                <option value="flac">FLAC</option>
+                <option value="opus">OPUS</option>
+                <option value="pcm">PCM</option>
+              </select>
+            </label>
+          </div>
+          <button class="primary" type="submit">保存设置</button>
+          <p id="settings-status" class="status" role="status"></p>
+          </form>
+          <aside class="panel settings-aside">
+            <div class="aside-symbol" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <p class="aside-kicker">LOCAL FIRST</p>
+            <h3>你的声音，留在本机</h3>
+            <p>API Key 只保存在 Node 服务端和私密配置中，不会返回浏览器，也不会写进插件包。</p>
+            <ul>
+              <li>本机 token 保护访问</li>
+              <li>生成音频保存在私有目录</li>
+              <li>可随时停止本地服务</li>
+            </ul>
+          </aside>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="alias-dialog" class="alias-dialog">
+    <form id="alias-form">
+      <div class="dialog-head">
+        <div>
+          <p class="section-index">LOCAL VOICE METADATA</p>
+          <h2>编辑音色信息</h2>
+        </div>
+        <button id="alias-close" class="icon-button" type="button" aria-label="关闭">×</button>
+      </div>
+      <p class="dialog-copy">名称、描述和标签只保存在本机，并可直接用于 Agent 对话，不会修改官方音色。</p>
+      <input id="alias-voice-id" type="hidden">
+      <label class="field">显示名称
+        <input id="alias-name" maxlength="80" placeholder="例如：小岫最终版" required>
+      </label>
+      <label class="field">描述
+        <textarea id="alias-description" maxlength="500" rows="3" placeholder="例如：温柔、沉稳，适合深夜电台"></textarea>
+      </label>
+      <label class="field">标签
+        <input id="alias-tags" maxlength="500" placeholder="用逗号分隔，例如：女声, 温柔, 电台">
+      </label>
+      <p id="alias-status" class="status" role="status"></p>
+      <div class="dialog-actions">
+        <button id="alias-reset" class="secondary" type="button">恢复默认</button>
+        <button class="primary" type="submit">保存信息</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

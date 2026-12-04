@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { McpToolError } from './lib/errors.js';
 import { parseEnvFile } from './lib/env-file.js';
 import { ConfigurationReader } from './lib/dfsc-config.mjs';
+import { resolveVoiceProfileDir } from './lib/voice-aliases.js';
 
 /** 支持的 TTS 模型（阶跃开放平台文档，2026-11）。 */
 export const KNOWN_MODELS = [
@@ -107,7 +108,7 @@ function resolveOutputDir(outputDir, managed) {
 }
 
 /** 由显式字段构建配置（env / CLI 私密配置 / 宿主设置三条来源共用）。 */
-function buildConfig(fields) {
+function buildConfig(fields, profileDir = resolveVoiceProfileDir()) {
   // 空串按“未设置”处理（宿主设置与 env 文件的惯例），走默认值
   const pick = (value) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined);
   const mode = normalizeMode(pick(fields.mode));
@@ -139,6 +140,7 @@ function buildConfig(fields) {
     managed: fields.managed === true,
     revision: fields.revision ?? null,
     pluginRoot: PLUGIN_ROOT,
+    profileDir,
   };
 }
 
@@ -267,7 +269,7 @@ export async function loadConfig(env = process.env, options = {}) {
       voice: env.STEPAUDIO_VOICE,
       instruction: env.STEPAUDIO_INSTRUCTION,
       responseFormat: env.STEPAUDIO_RESPONSE_FORMAT,
-    });
+    }, resolveVoiceProfileDir(env));
   }
 
   const candidates = privateConfigCandidates(env, pluginRoot);
@@ -334,5 +336,5 @@ export async function loadConfig(env = process.env, options = {}) {
     voice: settings.STEPAUDIO_VOICE,
     instruction: settings.STEPAUDIO_INSTRUCTION,
     responseFormat: settings.STEPAUDIO_RESPONSE_FORMAT,
-  });
+  }, resolveVoiceProfileDir(env));
 }

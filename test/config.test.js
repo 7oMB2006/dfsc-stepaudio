@@ -55,6 +55,12 @@ test('openapi 模式默认开放平台 base URL', async () => {
   assert.equal(config.apiKey, 'k2');
 });
 
+test('profileDir 跟随 STEPAUDIO_PROFILE_DIR', async () => {
+  const profile = await makeTempDir();
+  const config = await loadConfig({ STEP_API_KEY: 'k', STEPAUDIO_PROFILE_DIR: profile });
+  assert.equal(config.profileDir, path.resolve(profile));
+});
+
 test('key 按优先级探测：STEP_API_KEY > STEPFUN_API_KEY > DFSC_STEP_PLAN_API_KEY', async () => {
   assert.equal(
     (await loadConfig({ STEP_API_KEY: 'a', STEPFUN_API_KEY: 'b', DFSC_STEP_PLAN_API_KEY: 'c' })).apiKey,
