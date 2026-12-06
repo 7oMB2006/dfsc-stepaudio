@@ -17164,6 +17164,15 @@ var ConfigurationReader = class {
     this.folder = basename(this.directory);
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/u.test(this.folder)) fail();
   }
+  async installation() {
+    const receipts = JSON.parse((await read(this.root, "desktop-plugins/installations.json", 1024 * 1024)).toString("utf8"));
+    const { id: id2 } = JSON.parse((await read(this.directory, "step.plugin.json", 512 * 1024)).toString("utf8"));
+    const matches = receipts.installations.filter((item) => item.folder === this.folder && item.id === id2 && item.state === "installed");
+    const receipt = matches[0];
+    if (receipts.version !== 1 || matches.length !== 1 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(receipt.instance) || receipt.fingerprint !== await fingerprint(this.directory)) fail();
+    const presentation = JSON.parse((await read(this.directory, "dfsc.plugin.json")).toString("utf8"));
+    return { instance: receipt.instance, fingerprint: receipt.fingerprint, webui: presentation.webui };
+  }
   async current() {
     try {
       const bindingPath = `desktop-plugins/bindings/${this.folder}.json`;
@@ -17183,7 +17192,7 @@ var ConfigurationReader = class {
       const stamp = hash(JSON.stringify(binding));
       if (this.stamp && this.stamp !== stamp) fail();
       this.stamp = stamp;
-      return { values: config2.values, secrets: config2.secrets, revision: config2.revision };
+      return { values: config2.values, secrets: config2.secrets, revision: config2.revision, hostSelection: config2.hostSelection };
     } catch {
       fail();
     }
@@ -17451,6 +17460,7 @@ async function loadManagedConfig(pluginRoot) {
     revision: snapshot.revision
   });
   config2.reader = reader;
+  config2.hostSelection = snapshot.hostSelection;
   return config2;
 }
 function privateConfigCandidates(env = process.env, pluginRoot = PLUGIN_ROOT) {
@@ -18027,6 +18037,7 @@ function createHostClient({ pluginId, consumer, environment = process.env, fetch
     mode: launch.mode,
     dataDirectory: launch.dataDirectory,
     configurationRevision: launch.configurationRevision,
+    selectionRevision: launch.revision,
     ...launch.independentCapabilities ? { independentCapabilities: Object.freeze([...launch.independentCapabilities]) } : {},
     async context(options = {}) {
       return parseContext(await call("context", {}, 1e4, options.signal), launch.capabilities);
@@ -18426,7 +18437,7 @@ async function handler3(args, ctx) {
 
 // src/index.js
 var TOOLS = [text_to_speech_exports, list_voices_exports, clone_voice_exports];
-var SERVER_INFO = { name: "dfsc-stepaudio", version: "0.4.1" };
+var SERVER_INFO = { name: "dfsc-stepaudio", version: "0.4.2" };
 var PLUGIN_ID = "dfsc-stepaudio";
 var HOST_CONSUMER = "stepaudio";
 var PLUGIN_ROOT2 = path7.resolve(path7.dirname(fileURLToPath3(import.meta.url)), "..");
@@ -18505,20 +18516,22 @@ async function main() {
       return errorResult(isTts ? NO_MODEL_SOURCE_NOTICE : FOLLOW_ONLY_NOTICE);
     }
     if (useIndependent && configError) return errorResult(`\u914D\u7F6E\u9519\u8BEF\uFF1A${configError}`);
-    if (useIndependent && config2?.managed) {
+    let callConfig = config2, callClient = client;
+    if (useIndependent && callConfig?.managed) {
       try {
-        const snapshot = await config2.reader.current();
-        if (snapshot.revision !== config2.revision) {
-          return errorResult("\u914D\u7F6E\u5DF2\u5728\u63D2\u4EF6\u4E2D\u5FC3\u53D8\u66F4\uFF0C\u8BF7\u91CD\u542F\u670D\u52A1\u540E\u91CD\u8BD5\u3002");
-        }
+        await callConfig.reader.current();
       } catch {
-        return errorResult("\u914D\u7F6E\u4E0D\u53EF\u7528\u6216\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u5728\u63D2\u4EF6\u4E2D\u5FC3\u91CD\u65B0\u4FDD\u5B58\u914D\u7F6E\u5E76\u91CD\u542F\u670D\u52A1\u3002");
+        const next = host && await loadConfig(process.env).catch(() => null);
+        if (!next?.managed || next.hostSelection !== host.selectionRevision || !["mode", "baseUrl", "model", "apiKey", "outputDir"].every((key) => next[key] === callConfig[key]))
+          return errorResult("\u914D\u7F6E\u4E0D\u53EF\u7528\u6216\u8FDE\u63A5\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u542F\u670D\u52A1\u540E\u91CD\u8BD5\u3002");
+        callConfig = config2 = next;
+        callClient = client = new StepAudioClient(next);
       }
     }
     try {
       return await tool.handler(request.params.arguments ?? {}, {
-        client,
-        config: config2,
+        client: callClient,
+        config: callConfig,
         host,
         follow: useBroker,
         pluginRoot: PLUGIN_ROOT2

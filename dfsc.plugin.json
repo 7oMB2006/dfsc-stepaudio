@@ -5,6 +5,7 @@
   "authors": [{ "name": "dfsc-StepAudio contributors" }],
   "license": "MIT",
   "documentation": { "readme": "README.md", "changelog": "CHANGELOG.md" },
+  "webui": { "port": 8871, "guide": "docs/webui.md", "auth": "local-ticket-v1", "managedEntry": "dist/webui-server.mjs" },
   "requirements": {
     "dfsc": ">=1.0.0 <1.1.0",
     "external": [
