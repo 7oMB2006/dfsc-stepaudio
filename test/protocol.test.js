@@ -96,6 +96,8 @@ test('私密配置模式下完成握手并注册三个工具', async () => {
     try {
       const init = await server.waitFor(1);
       assert.equal(init.result.serverInfo.name, 'dfsc-stepaudio');
+      const { version } = JSON.parse(await fs.readFile(path.join(PLUGIN_ROOT, 'package.json'), 'utf8'));
+      assert.equal(init.result.serverInfo.version, version);
       assert.equal(init.result.protocolVersion, '2024-11-05');
 
       const list = await server.waitFor(2);

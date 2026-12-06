@@ -105,14 +105,23 @@ DFSC 1.0+（v018 运行时，1.0.0 起正式搭载）提供受限官方账户 TT
 
 ## 本地 WebUI 工作台
 
-0.4.0 附带可选的本地 WebUI，用于浏览 39 个官方音色、试听对比、调节语气、合成、播放和下载。它是独立进程，不随 MCP 自动启动，也不占用 DFSC 顶栏入口。
+从 0.4.0 起附带可选的本地 WebUI，用于浏览 39 个官方音色、试听对比、调节语气、合成、播放和下载。它是独立进程，不随 MCP 自动启动，也不占用 DFSC 顶栏入口。
+
+**从社区市场安装（0.4.1 起）**：在 DFSC 数据目录下的 `step-runtime/plugins/dfsc-stepaudio`（已安装的插件目录）打开终端，运行随包入口。市场包没有 `package.json`，无需 npm 或重新构建。
 
 ```sh
+node dist/webui-server.mjs
+```
+
+**从源码运行**：在源码仓库根目录安装开发依赖、构建并启动。
+
+```sh
+npm ci
 npm run build
 npm run webui
 ```
 
-启动后打开终端打印的 `http://127.0.0.1:8871/?token=...` 地址。默认启用本机 token 鉴权，Key 只保存在 Node 服务端和私密配置中，不返回浏览器。
+启动后打开终端打印的 `http://127.0.0.1:8871/?token=...` 地址。该地址含本机 token，请勿共享；API Key 不返回浏览器。托管安装的设置页只读：需要在 DFSC 插件中心保存独立 API 配置才能用 WebUI 合成。零 Key 的 Broker 合成仍在 DFSC 对话内完成。
 
 - 音色库：搜索、筛选、试听、带入合成台
 - 合成台：文本、音色、模型、instruction、语速、音量、格式；分阶段进度与耗时展示
@@ -127,8 +136,8 @@ npm run webui
 
 ```sh
 npm install      # 仅开发依赖：@modelcontextprotocol/sdk 与 esbuild（用户机器不需要）
-npm test         # pretest 自动 npm run build，再跑 node --test（88 个用例）
-npm run build    # 单独打包：esbuild src/index.js -> dist/index.mjs
+npm test         # pretest 自动构建，再跑 Node 测试
+npm run build    # 单独构建 MCP 和 WebUI 两个入口
 npm run smoke    # stdio 冒烟（启动 dist 产物）：initialize → tools/list → 错误路径
 node scripts/make-icon.mjs   # 重新生成 icon.png
 ```

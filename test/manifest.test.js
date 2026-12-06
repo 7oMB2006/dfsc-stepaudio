@@ -135,8 +135,7 @@ test('dfsc.plugin.json requirements 契约（宿主 schema：作者声明的准�
   assert.ok(requirements.external.some((item) => /Node\.js/.test(item.name)), '声明 Node.js 运行环境');
 });
 
-// 0.3.0 起不声明 desktop 工作区：试用反馈顶栏入口是噪点，且三页内容均为文档
-// （start/voices/recipes 仍随包发布，README 有链接可达）。0.4.0 WebUI 落地时恢复声明。
+// 0.3.0 起不声明 desktop 工作区；0.4.0 的独立 WebUI 不恢复顶栏入口。
 test('dfsc.plugin.json 不声明 desktop 工作区（无顶栏入口）', async () => {
   const declaration = JSON.parse(await fs.readFile(path.join(PLUGIN_ROOT, 'dfsc.plugin.json'), 'utf8'));
   assert.equal(declaration.desktop, undefined, '不声明 desktop 工作区');
@@ -146,6 +145,29 @@ test('dfsc.plugin.json 不声明 desktop 工作区（无顶栏入口）', async 
       await fileExists(path.join(PLUGIN_ROOT, declaration.documentation.changelog)),
       `changelog 文件存在：${declaration.documentation.changelog}`,
     );
+  }
+});
+
+test('market snapshot carries the current resource version and installed WebUI instructions', async () => {
+  const market = path.join(PLUGIN_ROOT, 'plugins', 'dfsc-stepaudio');
+  const read = (root, file) => fs.readFile(path.join(root, file), 'utf8');
+  const metadata = JSON.parse(await read(PLUGIN_ROOT, 'package.json'));
+  const lock = JSON.parse(await read(PLUGIN_ROOT, 'package-lock.json'));
+  const manifest = JSON.parse(await read(market, 'step.plugin.json'));
+  assert.equal(manifest.version, metadata.version);
+  assert.equal(lock.version, metadata.version);
+  assert.equal(lock.packages[''].version, metadata.version);
+  await assert.rejects(fs.stat(path.join(market, 'package.json')), { code: 'ENOENT' });
+
+  for (const file of [
+    'step.plugin.json', 'README.md', 'CHANGELOG.md', 'docs/webui.md', 'docs/dfsc-integration.md',
+    'dist/index.mjs', 'dist/webui-server.mjs', 'dist/THIRD_PARTY_LICENSES.txt',
+  ]) {
+    assert.equal(await read(market, file), await read(PLUGIN_ROOT, file), `market copy is current: ${file}`);
+  }
+  const installedCommand = '\n```sh\nnode dist/webui-server.mjs\n```\n';
+  for (const file of ['README.md', 'docs/webui.md']) {
+    assert.ok((await read(market, file)).includes(installedCommand), `documented installed command: ${file}`);
   }
 });
 

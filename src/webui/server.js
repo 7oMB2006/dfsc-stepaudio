@@ -31,14 +31,18 @@ const MIME = {
   '.pcm': 'audio/pcm',
 };
 const MAX_BODY = 64 * 1024;
+const ROOT_MARKERS = [['package.json', 'name'], ['step.plugin.json', 'id']];
 
 async function findPluginRoot(start) {
   let current = path.resolve(start);
   while (true) {
-    try {
-      const manifest = JSON.parse(await fs.readFile(path.join(current, 'package.json'), 'utf8'));
-      if (manifest.name === 'dfsc-stepaudio') return current;
-    } catch { /* Keep walking. */ }
+    // Market packages omit package.json but ship the Step plugin manifest.
+    for (const [file, key] of ROOT_MARKERS) {
+      try {
+        const manifest = JSON.parse(await fs.readFile(path.join(current, file), 'utf8'));
+        if (manifest?.[key] === 'dfsc-stepaudio') return current;
+      } catch { /* Keep looking. */ }
+    }
     const parent = path.dirname(current);
     if (parent === current) throw new McpToolError('无法定位 StepAudio 插件目录。', { code: 'CONFIG_ERROR' });
     current = parent;

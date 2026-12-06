@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createWebUiServer } from '../src/webui/server.js';
@@ -106,6 +109,60 @@ test('WebUI serves the local UI and protects APIs with the token', async (t) => 
 
   const crossOrigin = await fetch(`${origin}/api/status`, { headers: { 'x-stepaudio-token': 'fixture-token', origin: 'https://example.com' } });
   assert.equal(crossOrigin.status, 403);
+}));
+
+test('the installed WebUI command starts from the market payload without npm', async () => temporary(async (fixture) => {
+  const installed = path.join(fixture, 'plugins', 'dfsc-stepaudio');
+  const profile = path.join(fixture, 'webui-profile');
+  await fs.cp(path.join(root, 'plugins', 'dfsc-stepaudio'), installed, { recursive: true });
+  await fs.mkdir(path.join(fixture, 'desktop-plugins'));
+  await assert.rejects(fs.stat(path.join(installed, 'package.json')), { code: 'ENOENT' });
+
+  const child = spawn(process.execPath, ['dist/webui-server.mjs', '--port', '0', '--no-open', '--profile', profile], {
+    cwd: installed,
+    env: { SystemRoot: process.env.SystemRoot, HOME: fixture, USERPROFILE: fixture },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 20000,
+  });
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', (text) => { stderr += text; });
+  const closed = once(child, 'close');
+  const output = createInterface({ input: child.stdout });
+  try {
+    const [line] = await Promise.race([
+      once(output, 'line'),
+      closed.then(([code, signal]) => assert.fail(`packaged WebUI exited before serving a URL (${code ?? signal}): ${stderr.trim()}`)),
+    ]);
+    const location = /^StepAudio WebUI: (http:\/\/127\.0\.0\.1:\d+\/\?token=[A-Za-z0-9_-]+)$/u.exec(line);
+    assert.ok(location, 'installed process prints a tokenized loopback URL');
+    const url = new URL(location[1]);
+    const page = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /StepAudio/);
+    const statusUrl = new URL('/api/status', url);
+    const headers = { 'x-stepaudio-token': url.searchParams.get('token') };
+    const denied = await fetch(statusUrl, { signal: AbortSignal.timeout(5000) });
+    assert.equal(denied.status, 401);
+    await denied.text();
+    const status = await fetch(statusUrl, { headers, signal: AbortSignal.timeout(5000) });
+    assert.equal(status.status, 200);
+    const state = await status.json();
+    assert.equal(state.managed, true);
+    assert.equal(state.configured, false);
+    assert.equal(state.capabilities.synthesis, false);
+    const settings = await fetch(new URL('/api/settings', url), {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: '{}',
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(settings.status, 409);
+    assert.equal((await settings.json()).error.code, 'READ_ONLY_SETTINGS');
+  } finally {
+    output.close();
+    child.kill();
+    await closed;
+  }
 }));
 
 test('WebUI lists voices, synthesizes audio and streams the generated file', async (t) => temporary(async (profileDir) => {
