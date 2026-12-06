@@ -122,7 +122,7 @@ const result = await host.invoke({
 
 ## 7. 可选本地 WebUI
 
-0.4.0 附带独立本地 WebUI，入口为 `npm run webui`（构建后运行 `dist/webui-server.mjs`）。它不随 MCP 自动启动，不声明 `desktop` 顶栏入口，也不依赖 DFSC 提供第三方前端加载器。
+从 0.4.0 起附带独立本地 WebUI。0.4.1 起，从市场安装后可在已安装的插件目录中运行 `node dist/webui-server.mjs`；包内没有 `package.json`，也不需要 npm。仅在源码仓库中使用 `npm ci`、`npm run build` 和 `npm run webui`。WebUI 不随 MCP 自动启动，不声明 `desktop` 顶栏入口，也不依赖 DFSC 提供第三方前端加载器。
 
 WebUI 复用现有配置与 TTS 客户端，提供音色库、试听、合成台和设置页；只监听 `127.0.0.1`，默认使用稳定 token 鉴权。DFSC 托管安装下读取插件中心独立配置，设置页只读；Broker 跟随模式仍在 DFSC 对话中完成授权。详见 [webui.md](webui.md)。
 

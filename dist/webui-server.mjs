@@ -1182,13 +1182,16 @@ var MIME = {
   ".pcm": "audio/pcm"
 };
 var MAX_BODY = 64 * 1024;
+var ROOT_MARKERS = [["package.json", "name"], ["step.plugin.json", "id"]];
 async function findPluginRoot(start) {
   let current = path7.resolve(start);
   while (true) {
-    try {
-      const manifest = JSON.parse(await fs7.readFile(path7.join(current, "package.json"), "utf8"));
-      if (manifest.name === "dfsc-stepaudio") return current;
-    } catch {
+    for (const [file, key] of ROOT_MARKERS) {
+      try {
+        const manifest = JSON.parse(await fs7.readFile(path7.join(current, file), "utf8"));
+        if (manifest?.[key] === "dfsc-stepaudio") return current;
+      } catch {
+      }
     }
     const parent = path7.dirname(current);
     if (parent === current) throw new McpToolError("\u65E0\u6CD5\u5B9A\u4F4D StepAudio \u63D2\u4EF6\u76EE\u5F55\u3002", { code: "CONFIG_ERROR" });
