@@ -16,6 +16,10 @@ async function loadLocalCatalog(pluginRoot) {
   }));
 }
 
+export async function listOfficialOffline(pluginRoot, profileDir) {
+  return { source: 'local-catalog', voices: await applyVoiceAliases(await loadLocalCatalog(pluginRoot), profileDir) };
+}
+
 async function listOfficial(client, pluginRoot, profileDir) {
   try {
     const result = await client.systemVoices('step-tts-2');
@@ -31,7 +35,7 @@ async function listOfficial(client, pluginRoot, profileDir) {
     };
   } catch {
     // 官方接口不可用（如当前模型不支持该系统查询）时，用内置目录兜底
-    return { source: 'local-catalog', voices: await applyVoiceAliases(await loadLocalCatalog(pluginRoot), profileDir) };
+    return listOfficialOffline(pluginRoot, profileDir);
   }
 }
 

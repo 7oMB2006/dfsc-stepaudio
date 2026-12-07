@@ -10,66 +10,55 @@
 <body>
   <header class="topbar">
     <div class="wrap topbar-inner">
-      <span class="brand"><img src="./icon.png" alt=""><span>StepAudio</span></span>
-      <span class="local-badge">本地工作台</span>
+      <h1 class="brand"><img src="./icon.png" alt=""><span>StepAudio</span></h1>
+      <button id="connection-shortcut" type="button" class="connection-shortcut" hidden>配置 API</button>
     </div>
   </header>
 
   <main class="wrap">
-    <section class="hero">
-      <div>
-        <p class="eyebrow">VOICE WORKSPACE</p>
-        <h1>把文字变成有温度的声音</h1>
-        <p class="hero-copy">浏览音色、试听对比、调节语气，一键合成并下载音频。所有配置只保存在本机。</p>
-      </div>
-      <img class="hero-visual" src="./hero-visual.svg" alt="">
-    </section>
-
     <section id="token-panel" class="panel token-panel" hidden>
       <h2>输入访问令牌</h2>
       <p>启动 WebUI 的终端会打印带 token 的完整地址。也可以粘贴 token 继续。</p>
       <form id="token-form">
-        <input id="token-input" type="password" autocomplete="off" placeholder="WebUI token" required>
+        <input id="token-input" type="password" autocomplete="off" aria-label="访问令牌" required>
         <button class="primary" type="submit">进入工作台</button>
       </form>
     </section>
 
     <div id="workspace" hidden>
-      <nav class="tabs" aria-label="工作台页面">
-        <button class="tab active" data-tab="voices">音色库</button>
-        <button class="tab" data-tab="synth">合成台</button>
-        <button class="tab" data-tab="settings">设置</button>
-      </nav>
+      <div class="tabs" role="tablist" aria-label="工作台页面">
+        <button class="tab active" id="nav-voices" role="tab" aria-selected="true" aria-controls="tab-voices" data-tab="voices">音色库</button>
+        <button class="tab" id="nav-synth" role="tab" aria-selected="false" aria-controls="tab-synth" tabindex="-1" data-tab="synth">合成台</button>
+        <button class="tab" id="nav-settings" role="tab" aria-selected="false" aria-controls="tab-settings" tabindex="-1" data-tab="settings">设置</button>
+      </div>
 
-      <section class="tab-panel" id="tab-voices">
+      <section class="tab-panel" id="tab-voices" role="tabpanel" aria-labelledby="nav-voices">
         <div class="section-head">
-          <div>
-            <p class="section-index">01 · VOICE LIBRARY</p>
-            <h2>音色库</h2>
-            <p>选择音色后可直接试听，也可以带到合成台。</p>
-          </div>
+          <h2>音色库</h2>
           <button id="refresh-voices" class="secondary" type="button">刷新音色</button>
         </div>
         <div class="toolbar">
-          <input id="voice-search" type="search" placeholder="搜索名称、描述或场景">
+          <input id="voice-search" type="search" aria-label="搜索音色" placeholder="搜索名称、描述或场景">
           <select id="voice-scope" aria-label="音色范围">
             <option value="all">全部音色</option>
-            <option value="official">官方音色</option>
-            <option value="cloned">已复刻</option>
+            <option value="official" selected>官方音色</option>
+            <option value="cloned">账户音色</option>
           </select>
         </div>
+        <div id="voice-connection" class="connection-notice" hidden>
+          <p id="voice-connection-message" role="status"></p>
+          <button type="button" data-connect>查看连接设置</button>
+        </div>
+        <p id="voices-status" class="status" role="status"></p>
         <div id="voice-grid" class="voice-grid"></div>
         <p id="voices-empty" class="empty" hidden>没有找到匹配的音色。</p>
-        <p id="voices-status" class="status" role="status"></p>
       </section>
 
-      <section class="tab-panel" id="tab-synth" hidden>
-        <div class="section-head">
-          <div>
-            <p class="section-index">02 · SYNTHESIS</p>
-            <h2>合成台</h2>
-            <p>设置文本、音色和语气，生成后可播放或下载。</p>
-          </div>
+      <section class="tab-panel" id="tab-synth" role="tabpanel" aria-labelledby="nav-synth" hidden>
+        <div class="section-head"><h2>合成台</h2></div>
+        <div id="synth-connection" class="connection-notice" hidden>
+          <p>生成语音需要独立 API 连接。</p>
+          <button type="button" data-connect>配置 API</button>
         </div>
         <div class="synth-layout">
           <form id="synth-form" class="panel form-panel">
@@ -101,10 +90,10 @@
                   <option value="pcm">PCM</option>
                 </select>
               </label>
-              <label class="field">语速 <span id="speed-value">1.00</span>
+              <label class="field range-field">语速 <span id="speed-value">1.00</span>
                 <input id="synth-speed" type="range" min="0.5" max="2" step="0.05" value="1">
               </label>
-              <label class="field">音量 <span id="volume-value">1.00</span>
+              <label class="field range-field">音量 <span id="volume-value">1.00</span>
                 <input id="synth-volume" type="range" min="0.1" max="2" step="0.05" value="1">
               </label>
             </div>
@@ -114,8 +103,7 @@
           <aside class="panel result-panel">
             <h3>试听与下载</h3>
             <div id="synth-empty" class="result-empty">
-              <div class="result-orbit" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
-              <p>生成后会在这里显示音频播放器。</p>
+              <p>还没有生成音频</p>
             </div>
             <div id="synth-result" hidden>
               <audio id="audio-player" preload="auto" hidden></audio>
@@ -160,18 +148,13 @@
         </div>
       </section>
 
-      <section class="tab-panel" id="tab-settings" hidden>
-        <div class="section-head">
-          <div>
-            <p class="section-index">03 · PREFERENCES</p>
-            <h2>设置</h2>
-            <p>配置模型连接和默认合成参数。Key 不会返回浏览器。</p>
-          </div>
-        </div>
-        <div class="settings-layout">
-          <form id="settings-form" class="panel form-panel settings-panel">
-          <div id="managed-notice" class="notice" hidden>当前为 DFSC 托管安装，请在插件中心修改配置。</div>
-          <div class="field-grid">
+      <section class="tab-panel" id="tab-settings" role="tabpanel" aria-labelledby="nav-settings" hidden>
+        <div class="section-head"><h2>设置</h2></div>
+        <form id="settings-form" class="form-panel settings-panel">
+          <fieldset class="settings-section" id="connection-settings">
+            <legend>API 连接</legend>
+            <p id="managed-notice" class="notice" tabindex="-1" hidden></p>
+            <div class="field-grid">
             <label class="field">后端模式
               <select id="setting-mode">
                 <option value="stepplan">Step Plan</option>
@@ -180,6 +163,9 @@
             </label>
             <label class="field">接口地址
               <input id="setting-base-url" maxlength="512" placeholder="留空使用模式默认地址">
+            </label>
+            <label class="field">API Key
+              <input id="setting-api-key" type="password" autocomplete="new-password" placeholder="输入 API Key">
             </label>
             <label class="field">默认模型
               <input id="setting-model" list="setting-models" maxlength="160">
@@ -190,9 +176,11 @@
                 <option value="step-tts-mini"></option>
               </datalist>
             </label>
-            <label class="field">API Key
-              <input id="setting-api-key" type="password" autocomplete="new-password" placeholder="留空保留已保存 Key">
-            </label>
+            </div>
+          </fieldset>
+          <fieldset class="settings-section">
+            <legend>合成默认值</legend>
+            <div class="field-grid">
             <label class="field">输出目录
               <input id="setting-output-dir" maxlength="4096" placeholder="留空使用默认目录">
             </label>
@@ -211,25 +199,14 @@
                 <option value="pcm">PCM</option>
               </select>
             </label>
-          </div>
-          <button class="primary" type="submit">保存设置</button>
-          <p id="settings-status" class="status" role="status"></p>
-          <button type="button" id="settings-reload" hidden>放弃草稿并载入</button>
-          </form>
-          <aside class="panel settings-aside">
-            <div class="aside-symbol" aria-hidden="true">
-              <span></span><span></span><span></span>
             </div>
-            <p class="aside-kicker">LOCAL FIRST</p>
-            <h3>你的声音，留在本机</h3>
-            <p>API Key 只保存在 Node 服务端和私密配置中，不会返回浏览器，也不会写进插件包。</p>
-            <ul>
-              <li>本机 token 保护访问</li>
-              <li>生成音频保存在私有目录</li>
-              <li>可随时停止本地服务</li>
-            </ul>
-          </aside>
-        </div>
+          </fieldset>
+          <div class="settings-actions">
+            <button class="primary" type="submit">保存设置</button>
+            <button type="button" id="settings-reload" hidden>放弃草稿并载入</button>
+            <p id="settings-status" class="status" role="status"></p>
+          </div>
+        </form>
       </section>
     </div>
   </main>
@@ -238,7 +215,6 @@
     <form id="alias-form">
       <div class="dialog-head">
         <div>
-          <p class="section-index">LOCAL VOICE METADATA</p>
           <h2>编辑音色信息</h2>
         </div>
         <button id="alias-close" class="icon-button" type="button" aria-label="关闭">×</button>

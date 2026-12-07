@@ -18272,7 +18272,8 @@ async function handler(args, ctx) {
 var list_voices_exports = {};
 __export(list_voices_exports, {
   definition: () => definition2,
-  handler: () => handler2
+  handler: () => handler2,
+  listOfficialOffline: () => listOfficialOffline
 });
 import { promises as fs5 } from "node:fs";
 import path5 from "node:path";
@@ -18285,6 +18286,9 @@ async function loadLocalCatalog(pluginRoot) {
     description: parsed["voices-details"]?.[id2]?.["voice-description"] ?? "",
     scene: parsed["voices-details"]?.[id2]?.recommended_scene ?? ""
   }));
+}
+async function listOfficialOffline(pluginRoot, profileDir) {
+  return { source: "local-catalog", voices: await applyVoiceAliases(await loadLocalCatalog(pluginRoot), profileDir) };
 }
 async function listOfficial(client, pluginRoot, profileDir) {
   try {
@@ -18300,7 +18304,7 @@ async function listOfficial(client, pluginRoot, profileDir) {
       })), profileDir)
     };
   } catch {
-    return { source: "local-catalog", voices: await applyVoiceAliases(await loadLocalCatalog(pluginRoot), profileDir) };
+    return listOfficialOffline(pluginRoot, profileDir);
   }
 }
 async function listCloned(client, { limit, order }, profileDir) {
@@ -18437,7 +18441,7 @@ async function handler3(args, ctx) {
 
 // src/index.js
 var TOOLS = [text_to_speech_exports, list_voices_exports, clone_voice_exports];
-var SERVER_INFO = { name: "dfsc-stepaudio", version: "0.4.2" };
+var SERVER_INFO = { name: "dfsc-stepaudio", version: "0.4.3" };
 var PLUGIN_ID = "dfsc-stepaudio";
 var HOST_CONSUMER = "stepaudio";
 var PLUGIN_ROOT2 = path7.resolve(path7.dirname(fileURLToPath3(import.meta.url)), "..");

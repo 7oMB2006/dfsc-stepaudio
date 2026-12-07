@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createWebUiServer } from '../src/webui/server.js';
+import { McpToolError } from '../src/lib/errors.js';
 import * as textToSpeechTool from '../src/tools/text-to-speech.js';
 import * as listVoicesTool from '../src/tools/list-voices.js';
 import { loadOrCreateToken, readPrivateSettings, savePrivateSettings } from '../src/webui/settings-store.js';
@@ -189,6 +190,56 @@ test('WebUI lists voices, synthesizes audio and streams the generated file', asy
   assert.equal(await ranged.text(), 'fixtu');
   const invalidRange = await fetch(`${origin}${payload.audioUrl}`, { headers: { ...headers, Range: 'bytes=99-100' } });
   assert.equal(invalidRange.status, 416);
+}));
+
+test('WebUI serves the bundled catalog without reading an API account or granting synthesis', async (t) => temporary(async (profileDir) => {
+  const { origin } = await startFixture(t, profileDir, {
+    managed: true,
+    configLoader: async () => { throw new McpToolError('宿主配置不可用', { code: 'CONFIG_ERROR' }); },
+    clientFactory: () => assert.fail('Unconfigured WebUI must not create an API client'),
+  });
+  const headers = { 'x-stepaudio-token': 'fixture-token' };
+  const status = await fetch(`${origin}/api/status`, { headers }).then(response => response.json());
+  assert.equal(status.configured, false);
+  assert.deepEqual(status.capabilities, { synthesis: false, voiceList: true, accountVoices: false });
+  assert.equal((await fetch(`${origin}/api/voices?scope=official`)).status, 401);
+  const official = await fetch(`${origin}/api/voices?scope=official`, { headers }).then(response => response.json());
+  assert.equal(official.official.source, 'local-catalog');
+  assert.ok(official.official.voices.length > 1);
+  assert.equal(official.cloned, undefined);
+  const all = await fetch(`${origin}/api/voices?scope=all`, { headers }).then(response => response.json());
+  assert.deepEqual(all.official, official.official);
+  assert.deepEqual(all.cloned, { source: 'not-configured', voices: [] });
+  const scoped = await fetch(`${origin}/api/voices?scope=cloned`, { headers }).then(response => response.json());
+  assert.deepEqual(scoped, { cloned: all.cloned });
+  assert.equal((await fetch(`${origin}/api/voices?scope=invalid`, { headers })).status, 400);
+  const preview = await fetch(`${origin}/api/preview`, { method: 'POST',
+    headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ voice: 'cixingnansheng' }) });
+  assert.equal((await preview.json()).error.code, 'CONFIG_ERROR');
+}));
+
+test('WebUI distinguishes a working empty account from a failed lookup without exposing provider details', async (t) => temporary(async (profileDir) => {
+  let fail = false, officialCalls = 0;
+  const { origin } = await startFixture(t, profileDir, {
+    clientFactory: () => ({
+      systemVoices: async () => { officialCalls++; throw new Error('Unsupported by this endpoint'); },
+      listClonedVoices: async () => {
+        if (fail) throw new Error('Provider response contained a private detail.');
+        return { data: [] };
+      },
+    }),
+    handlers: { textToSpeech: textToSpeechTool, listVoices: listVoicesTool },
+  });
+  const headers = { 'x-stepaudio-token': 'fixture-token' };
+  const lookup = scope => fetch(`${origin}/api/voices?scope=${scope}`, { headers }).then(response => response.json());
+  assert.deepEqual(await lookup('cloned'), { cloned: { source: 'api', voices: [] } });
+  assert.equal(officialCalls, 0);
+  fail = true;
+  assert.deepEqual(await lookup('cloned'), { cloned: { source: 'error', voices: [] } });
+  const all = await lookup('all');
+  assert.equal(all.official.source, 'local-catalog');
+  assert.deepEqual(all.cloned, { source: 'error', voices: [] });
+  assert.equal(officialCalls, 1);
 }));
 
 test('WebUI streams synthesis progress stages and done', async (t) => temporary(async (profileDir) => {
