@@ -27,7 +27,11 @@ function showTokenPanel(show = true) {
     state.status = null;
     state.catalog = { official: [], cloned: [] };
     state.voices = [];
+    state.selectedVoice = "";
+    state.settings = null;
+    state.settingsConflict = false;
     renderVoices();
+    renderSynthesisVoices();
     $("#token-input").focus();
   }
 }
@@ -91,6 +95,23 @@ function updateConnection() {
 
 function voiceName(voice) {
   return voice.name || voice["voice-name"] || voice.voice_id || voice.id || "未命名音色";
+}
+
+function renderSynthesisVoices() {
+  const select = $("#synth-voice");
+  const configured = state.status?.sharedSettings
+    ? state.settings?.values.voice ?? state.status?.voice
+    : state.status?.voice;
+  const selected = state.selectedVoice || configured;
+  const known = new Map([...state.catalog.official, ...state.catalog.cloned].map(voice => [voice.id, voice]));
+  select.replaceChildren();
+  for (const voice of known.values()) select.add(new Option(`${voiceName(voice)} · ${voice.id}`, voice.id));
+  if (!selected) return;
+  if (!known.has(selected)) {
+    const label = state.selectedVoice ? "已选音色" : "已配置音色";
+    select.add(new Option(`${label} · ${selected}`, selected));
+  }
+  select.value = selected;
 }
 
 function voiceDescription(voice) {
@@ -262,7 +283,7 @@ function renderVoices() {
     select.textContent = "用于合成";
     select.addEventListener("click", () => {
       state.selectedVoice = id;
-      $("#synth-voice").value = id;
+      renderSynthesisVoices();
       renderVoices();
       switchTab("synth");
       $("#synth-text").focus();
@@ -309,12 +330,7 @@ async function loadVoices() {
     state.voiceState = scope === "cloned" && connection ? "unavailable" : "ready";
     $("#voice-connection").hidden = !connection;
     $("#voice-connection-message").textContent = connection;
-    const select = $("#synth-voice");
-    const current = select.value || state.status?.voice || "";
-    select.replaceChildren();
-    const known = new Map([...state.catalog.official, ...state.catalog.cloned].map(voice => [voice.id, voice]));
-    for (const voice of known.values()) select.add(new Option(`${voiceName(voice)} · ${voice.id}`, voice.id));
-    if (current && known.has(current)) select.value = current;
+    renderSynthesisVoices();
     renderVoices();
     setVoicesStatus(result.official?.source === "local-catalog" ? "内置音色目录" : "");
   } catch (error) {
@@ -389,6 +405,7 @@ function applySharedSettings(value) {
   notice.textContent = value.writable ? "配置与 DFSC 插件中心同步。工作台不使用对话的 Broker 额度。"
     : "在 DFSC 的插件中心打开 StepAudio → 配置 → 连接来源，启用「独立配置」，填写 API Key 后保存，再重启工作台。";
   syncSettingsControls();
+  renderSynthesisVoices();
 }
 function settingsConflict() {
   state.settingsConflict = true;
@@ -417,6 +434,7 @@ async function loadStatus() {
   const status = await api("/api/status");
   state.catalog.cloned = [];
   state.status = status;
+  renderSynthesisVoices();
   updateConnection();
   if (status.sharedSettings) {
     const notice = $("#managed-notice");
@@ -647,6 +665,10 @@ $("#refresh-voices").addEventListener("click", loadVoices);
 $("#voice-scope").addEventListener("change", loadVoices);
 $("#voice-search").addEventListener("input", renderVoices);
 $("#synth-form").addEventListener("submit", synthesize);
+$("#synth-voice").addEventListener("change", event => {
+  state.selectedVoice = event.target.value;
+  renderVoices();
+});
 $("#settings-form").addEventListener("submit", saveSettings);
 $("#settings-reload").addEventListener("click", () => void refreshSharedSettings(true));
 window.setInterval(() => {
