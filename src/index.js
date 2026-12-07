@@ -17,13 +17,14 @@ import { fileURLToPath } from 'node:url';
 
 import { loadConfig } from './config.js';
 import { StepAudioClient } from './client.js';
-import { McpToolError } from './lib/errors.js';import * as textToSpeech from './tools/text-to-speech.js';
+import { McpToolError } from './lib/errors.js';
+import * as textToSpeech from './tools/text-to-speech.js';
 import * as listVoices from './tools/list-voices.js';
 import * as cloneVoice from './tools/clone-voice.js';
 import { createHostClient, HostClientError } from './lib/host-client/client.mjs';
 
 const TOOLS = [textToSpeech, listVoices, cloneVoice];
-const SERVER_INFO = { name: 'dfsc-stepaudio', version: '0.4.1' };
+const SERVER_INFO = { name: 'dfsc-stepaudio', version: '0.4.2' };
 /** 与 dfsc.host.json 的 consumer 及 step.plugin.json 的 mcpServers 键一致。 */
 const PLUGIN_ID = 'dfsc-stepaudio';
 const HOST_CONSUMER = 'stepaudio';
@@ -129,20 +130,24 @@ async function main() {
       return errorResult(isTts ? NO_MODEL_SOURCE_NOTICE : FOLLOW_ONLY_NOTICE);
     }
     if (useIndependent && configError) return errorResult(`配置错误：${configError}`);
-    if (useIndependent && config?.managed) {
-      // 独立工具/独立 TTS 每次调用前复审：revision 变化或读取失败都只让本次调用失败，服务不退出
+    let callConfig = config, callClient = client;
+    if (useIndependent && callConfig?.managed) {
       try {
-        const snapshot = await config.reader.current();
-        if (snapshot.revision !== config.revision) {
-          return errorResult('配置已在插件中心变更，请重启服务后重试。');
-        }
+        await callConfig.reader.current();
       } catch {
-        return errorResult('配置不可用或已变更，请在插件中心重新保存配置并重启服务。');
+        // Only verified changes under the same selection may refresh an existing client.
+        // Never change that client's destination, model, credentials or file permissions.
+        const next = host && await loadConfig(process.env).catch(() => null);
+        if (!next?.managed || next.hostSelection !== host.selectionRevision
+          || !['mode', 'baseUrl', 'model', 'apiKey', 'outputDir'].every(key => next[key] === callConfig[key]))
+          return errorResult('配置不可用或连接已变更，请重启服务后重试。');
+        callConfig = config = next;
+        callClient = client = new StepAudioClient(next);
       }
     }
     try {
       return await tool.handler(request.params.arguments ?? {}, {
-        client, config, host, follow: useBroker, pluginRoot: PLUGIN_ROOT,
+        client: callClient, config: callConfig, host, follow: useBroker, pluginRoot: PLUGIN_ROOT,
       });
     } catch (error) {
       const code = error instanceof McpToolError ? `（${error.code}）` : '';

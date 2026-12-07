@@ -7,9 +7,10 @@ var __export = (target, all) => {
 
 // src/webui/index.js
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 
 // src/webui/server.js
-import { randomUUID as randomUUID3 } from "node:crypto";
+import { randomBytes as randomBytes3, randomUUID as randomUUID3 } from "node:crypto";
 import { createReadStream, promises as fs7 } from "node:fs";
 import { createServer } from "node:http";
 import path7 from "node:path";
@@ -227,6 +228,15 @@ var ConfigurationReader = class {
     this.folder = basename(this.directory);
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/u.test(this.folder)) fail();
   }
+  async installation() {
+    const receipts = JSON.parse((await read(this.root, "desktop-plugins/installations.json", 1024 * 1024)).toString("utf8"));
+    const { id } = JSON.parse((await read(this.directory, "step.plugin.json", 512 * 1024)).toString("utf8"));
+    const matches = receipts.installations.filter((item) => item.folder === this.folder && item.id === id && item.state === "installed");
+    const receipt = matches[0];
+    if (receipts.version !== 1 || matches.length !== 1 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(receipt.instance) || receipt.fingerprint !== await fingerprint(this.directory)) fail();
+    const presentation = JSON.parse((await read(this.directory, "dfsc.plugin.json")).toString("utf8"));
+    return { instance: receipt.instance, fingerprint: receipt.fingerprint, webui: presentation.webui };
+  }
   async current() {
     try {
       const bindingPath = `desktop-plugins/bindings/${this.folder}.json`;
@@ -246,7 +256,7 @@ var ConfigurationReader = class {
       const stamp = hash(JSON.stringify(binding));
       if (this.stamp && this.stamp !== stamp) fail();
       this.stamp = stamp;
-      return { values: config.values, secrets: config.secrets, revision: config.revision };
+      return { values: config.values, secrets: config.secrets, revision: config.revision, hostSelection: config.hostSelection };
     } catch {
       fail();
     }
@@ -558,6 +568,7 @@ async function loadManagedConfig(pluginRoot) {
     revision: snapshot.revision
   });
   config.reader = reader;
+  config.hostSelection = snapshot.hostSelection;
   return config;
 }
 function privateConfigCandidates(env = process.env, pluginRoot = PLUGIN_ROOT) {
@@ -668,6 +679,63 @@ async function loadConfig(env = process.env, options = {}) {
     instruction: settings.STEPAUDIO_INSTRUCTION,
     responseFormat: settings.STEPAUDIO_RESPONSE_FORMAT
   }, resolveVoiceProfileDir(env));
+}
+
+// src/webui/dfsc-launch.js
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { pathToFileURL as pathToFileURL2 } from "node:url";
+var protocol = "local-ticket-v1";
+var opaque = /^[A-Za-z0-9_-]{43}$/u;
+var secret = () => randomBytes(32).toString("base64url");
+var ticketLifetime = 3e4;
+var requestLifetime = 1e4;
+var sessionLifetime = 8 * 60 * 60 * 1e3;
+var clearExpired = (items, now) => {
+  for (const [id, expires] of items) if (expires <= now) items.delete(id);
+};
+async function registerDfscLaunch(pluginRoot, port, host) {
+  const reader = new ConfigurationReader(pathToFileURL2(pluginRoot));
+  const identity = await reader.installation();
+  const { instance, fingerprint: fingerprint2 } = identity;
+  const stillInstalled = async () => {
+    const current = await reader.installation();
+    return current.instance === instance && current.fingerprint === fingerprint2;
+  };
+  if (identity.webui?.auth !== protocol || identity.webui.managedEntry !== "dist/webui-server.mjs" || host?.type !== "dfsc-webui-init" || host.instance !== instance || host.fingerprint !== fingerprint2 || typeof host.key !== "string" || !opaque.test(host.key)) throw new Error("Invalid DFSC WebUI launch");
+  return createDfscLaunch(Buffer.from(host.key, "base64url"), instance, port, stillInstalled);
+}
+function createDfscLaunch(key, instance, port, stillInstalled, now = Date.now) {
+  const tickets = /* @__PURE__ */ new Map(), sessions = /* @__PURE__ */ new Map(), requests = /* @__PURE__ */ new Map();
+  const proof = (...fields) => createHmac("sha256", key).update(JSON.stringify(fields)).digest("base64url");
+  return {
+    async issue(input) {
+      const { nonce, at, proof: signature } = input ?? {};
+      const time = now();
+      clearExpired(requests, time);
+      if (typeof nonce !== "string" || !opaque.test(nonce) || !Number.isSafeInteger(at) || Math.abs(time - at) >= requestLifetime || typeof signature !== "string" || !opaque.test(signature) || requests.size >= 128 || requests.has(nonce) || !timingSafeEqual(Buffer.from(signature), Buffer.from(proof(protocol, "issue", instance, port, nonce, at))))
+        return null;
+      requests.set(nonce, at + requestLifetime);
+      if (!await stillInstalled()) return null;
+      clearExpired(tickets, now());
+      if (tickets.size >= 64) return null;
+      const ticket = secret();
+      tickets.set(ticket, now() + ticketLifetime);
+      return { ticket, proof: proof(protocol, "issued", nonce, ticket) };
+    },
+    async redeem(ticket) {
+      const expires = tickets.get(ticket);
+      tickets.delete(ticket);
+      if (!expires || expires <= now() || !await stillInstalled()) return null;
+      clearExpired(sessions, now());
+      if (sessions.size >= 128) sessions.delete(sessions.keys().next().value);
+      const session = secret();
+      sessions.set(session, now() + sessionLifetime);
+      return { session };
+    },
+    hasSession(session) {
+      return (sessions.get(session) ?? 0) > now();
+    }
+  };
 }
 
 // src/tools/list-voices.js
@@ -1035,7 +1103,7 @@ async function handler2(args, ctx) {
 }
 
 // src/webui/settings-store.js
-import { randomBytes } from "node:crypto";
+import { randomBytes as randomBytes2 } from "node:crypto";
 import { constants as fsConstants, promises as fs6 } from "node:fs";
 import path6 from "node:path";
 var MODES2 = ["stepplan", "openapi"];
@@ -1089,7 +1157,7 @@ function envLine(key, value) {
 }
 async function atomicWrite2(file, content, mode = 384) {
   await fs6.mkdir(path6.dirname(file), { recursive: true, mode: 448 });
-  const temporary = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  const temporary = `${file}.${process.pid}.${randomBytes2(6).toString("hex")}.tmp`;
   try {
     await fs6.writeFile(temporary, content, { flag: "wx", mode });
     await fs6.rename(temporary, file);
@@ -1154,7 +1222,7 @@ async function loadOrCreateToken(profileDir) {
     }
   } catch {
   }
-  const token = randomBytes(32).toString("base64url");
+  const token = randomBytes2(32).toString("base64url");
   await atomicWrite2(file, `${token}
 `);
   return token;
@@ -1235,7 +1303,7 @@ async function createWebUiServer(options = {}) {
   const pluginRoot = options.pluginRoot ?? await findPluginRoot(path7.dirname(fileURLToPath3(import.meta.url)));
   const profileDir = resolveProfileDir(options.profileDir, options.env ?? process.env);
   const files = await prepareProfile(profileDir);
-  const token = options.token ?? await loadOrCreateToken(profileDir);
+  const token = options.managedLaunch ? void 0 : options.token ?? await loadOrCreateToken(profileDir);
   const managed = options.managed ?? isManagedInstall(pluginRoot);
   const configLoader = options.configLoader ?? (() => loadConfig({ ...options.env ?? process.env, STEPAUDIO_PROFILE_DIR: profileDir }, { pluginRoot }));
   const clientFactory = options.clientFactory ?? ((config2) => new StepAudioClient(config2));
@@ -1245,6 +1313,7 @@ async function createWebUiServer(options = {}) {
   let client = null;
   let configError = null;
   let actualPort = options.port ?? 8871;
+  let launch = null;
   const reloadConfig = async () => {
     try {
       config = await configLoader();
@@ -1288,29 +1357,27 @@ async function createWebUiServer(options = {}) {
     };
   };
   const context = async () => {
+    if (options.sharedSettings) await reloadConfig();
     if (configError || !config || !client) throw new McpToolError(configError || "WebUI \u5C1A\u672A\u914D\u7F6E\u3002", { code: "CONFIG_ERROR" });
-    if (managed && config.reader) {
+    if (managed && config.reader && !options.sharedSettings) {
       const snapshot = await config.reader.current();
       if (snapshot.revision !== config.revision) throw new McpToolError("\u914D\u7F6E\u5DF2\u5728\u63D2\u4EF6\u4E2D\u5FC3\u53D8\u66F4\uFF0C\u8BF7\u91CD\u542F WebUI\u3002", { code: "STALE_CONFIG" });
     }
     return { client, config, pluginRoot };
   };
+  const hasSharedSettings = (req) => managed && options.sharedSettings && launch?.hasSession(req.headers["x-stepaudio-token"]) === true;
   const authenticated = (req) => {
     if (token === "") return true;
     const header = req.headers["x-stepaudio-token"];
     const query = new URL(req.url ?? "/", "http://127.0.0.1").searchParams.get("token");
     const supplied = typeof header === "string" ? header : query;
-    return supplied === token;
+    return typeof supplied === "string" && (supplied === token || launch?.hasSession(supplied) === true);
   };
-  const authorize = (req, res) => {
+  const sameOrigin = (req, res) => {
     const host = req.headers.host;
     const origin = req.headers.origin;
     if (host !== `127.0.0.1:${actualPort}` || origin !== void 0 && origin !== `http://127.0.0.1:${actualPort}` || req.headers["sec-fetch-site"] === "cross-site") {
       json(res, 403, { error: { code: "ORIGIN_REJECTED", message: "\u4EC5\u5141\u8BB8\u4ECE\u672C\u673A WebUI \u5730\u5740\u8BBF\u95EE\u3002" } });
-      return false;
-    }
-    if (!authenticated(req)) {
-      json(res, 401, { error: { code: "UNAUTHORIZED", message: "\u7F3A\u5C11\u6216\u65E0\u6548\u7684 WebUI token\u3002" } });
       return false;
     }
     return true;
@@ -1325,7 +1392,12 @@ async function createWebUiServer(options = {}) {
     const file = name === "icon.png" ? path7.join(pluginRoot, "icon.png") : path7.join(pluginRoot, "webui", name);
     try {
       const data = await fs7.readFile(file);
-      res.writeHead(200, { "Content-Type": MIME[path7.extname(name)] ?? "application/octet-stream", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      res.writeHead(200, {
+        "Content-Type": MIME[path7.extname(name)] ?? "application/octet-stream",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer"
+      });
       res.end(data);
     } catch {
       json(res, 404, { error: { code: "NOT_FOUND", message: "\u9875\u9762\u8D44\u6E90\u4E0D\u5B58\u5728\u3002" } });
@@ -1344,21 +1416,37 @@ async function createWebUiServer(options = {}) {
       ...preview ? { text: String(args.text ?? "\u4F60\u597D\uFF0C\u8FD9\u91CC\u662F StepAudio \u8BED\u97F3\u5DE5\u4F5C\u53F0\u3002").slice(0, 1e3) } : {}
     }, ctx));
     if (payload.kind !== "file") throw new McpToolError("\u5408\u6210\u672A\u8FD4\u56DE\u97F3\u9891\u6587\u4EF6\u3002", { code: "UPSTREAM_BAD_RESPONSE" });
-    const info = await fs7.stat(file);
-    audio.set(id, { file, format, bytes: info.size, createdAt: Date.now() });
+    const grant = randomBytes3(32).toString("base64url");
+    audio.set(id, { file, format, grant });
     if (audio.size > 50) {
-      const oldest = [...audio.entries()].sort((a, b) => a[1].createdAt - b[1].createdAt)[0];
-      audio.delete(oldest[0]);
-      await fs7.rm(oldest[1].file, { force: true }).catch(() => void 0);
+      const [oldestId, oldest] = audio.entries().next().value;
+      audio.delete(oldestId);
+      await fs7.rm(oldest.file, { force: true }).catch(() => void 0);
     }
-    return { ...payload, id, audioUrl: `/api/audio/${id}?token=${encodeURIComponent(token)}` };
+    return { ...payload, id, audioUrl: `/api/audio/${id}?play=${grant}` };
   };
   const server = createServer({ requestTimeout: 3e4, headersTimeout: 1e4 }, (req, res) => {
     void (async () => {
-      const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      const { pathname } = url;
+      if (!sameOrigin(req, res)) return;
       if (req.method === "GET" && ["/", "/app.js", "/style.css", "/icon.png", "/texture.svg", "/hero-visual.svg"].includes(pathname)) return serveStatic(req, res);
-      if (!authorize(req, res)) return;
-      if (req.method === "GET" && pathname === "/api/status") return json(res, 200, status());
+      if (req.method === "POST" && pathname.startsWith("/.well-known/dfsc-webui/")) {
+        let value;
+        if (launch && pathname === "/.well-known/dfsc-webui/issue" && !req.headers.origin && !req.headers["sec-fetch-site"])
+          value = await launch.issue(await readJson(req));
+        if (launch && pathname === "/.well-known/dfsc-webui/redeem" && req.headers.origin === `http://127.0.0.1:${actualPort}`)
+          value = await launch.redeem((await readJson(req)).ticket);
+        return value ? json(res, 200, value) : json(res, 401, { error: { code: "LAUNCH_REJECTED" } });
+      }
+      const isAudio = req.method === "GET" && pathname.startsWith("/api/audio/");
+      const grant = isAudio ? audio.get(pathname.slice("/api/audio/".length))?.grant : void 0;
+      if (!(grant && grant === url.searchParams.get("play")) && !authenticated(req))
+        return json(res, 401, { error: { code: "UNAUTHORIZED", message: "\u7F3A\u5C11\u6216\u65E0\u6548\u7684 WebUI token\u3002" } });
+      if (req.method === "GET" && pathname === "/api/status")
+        return json(res, 200, { ...status(), sharedSettings: Boolean(hasSharedSettings(req)) });
+      if (req.method === "GET" && pathname === "/api/settings" && hasSharedSettings(req))
+        return json(res, 200, await options.sharedSettings());
       if (req.method === "GET" && pathname === "/api/voices") {
         const scope = new URL(req.url, "http://127.0.0.1").searchParams.get("scope") ?? "all";
         return json(res, 200, parseToolResult(await handlers.listVoices.handler({ scope }, await context())));
@@ -1411,7 +1499,13 @@ async function createWebUiServer(options = {}) {
         return json(res, 200, await synthesize(body, false));
       }
       if (req.method === "POST" && pathname === "/api/settings") {
-        if (managed) throw new McpToolError("DFSC \u6258\u7BA1\u5B89\u88C5\u8BF7\u5728\u63D2\u4EF6\u4E2D\u5FC3\u4FEE\u6539\u914D\u7F6E\u3002", { code: "READ_ONLY_SETTINGS" });
+        if (managed) {
+          if (!hasSharedSettings(req) || req.headers.origin !== `http://127.0.0.1:${actualPort}`)
+            throw new McpToolError("\u8BF7\u4ECE DFSC \u6253\u5F00 WebUI \u540E\u7F16\u8F91\u914D\u7F6E\u3002", { code: "READ_ONLY_SETTINGS" });
+          const settings = await options.sharedSettings(await readJson(req));
+          await reloadConfig();
+          return json(res, 200, settings);
+        }
         const body = await readJson(req);
         await savePrivateSettings(profileDir, body);
         await reloadConfig();
@@ -1457,7 +1551,7 @@ async function createWebUiServer(options = {}) {
       }
       json(res, 404, { error: { code: "NOT_FOUND", message: "\u63A5\u53E3\u4E0D\u5B58\u5728\u3002" } });
     })().catch((error) => {
-      if (!res.headersSent) json(res, error instanceof McpToolError && error.code === "READ_ONLY_SETTINGS" ? 409 : 400, { error: errorValue(error) });
+      if (!res.headersSent) json(res, error instanceof McpToolError && ["READ_ONLY_SETTINGS", "SETTINGS_CONFLICT", "SETTINGS_BUSY"].includes(error.code) ? 409 : 400, { error: errorValue(error) });
       else res.destroy();
     });
   });
@@ -1476,12 +1570,76 @@ async function createWebUiServer(options = {}) {
         });
       });
       actualPort = server.address().port;
-      return `http://127.0.0.1:${actualPort}/?token=${encodeURIComponent(token)}`;
+      if (options.managedLaunch) {
+        try {
+          launch = await registerDfscLaunch(pluginRoot, actualPort, options.managedLaunch);
+        } catch (error) {
+          await this.close();
+          throw error;
+        }
+      }
+      const address = `http://127.0.0.1:${actualPort}/`;
+      return token === void 0 ? address : `${address}?token=${encodeURIComponent(token)}`;
     },
     close() {
       return new Promise((resolve2) => server.close(resolve2));
     }
   };
+}
+
+// src/webui/managed-settings.js
+var messages = {
+  "read-only": ["READ_ONLY_SETTINGS", "\u8BF7\u5148\u5728 DFSC \u63D2\u4EF6\u4E2D\u5FC3\u4FDD\u5B58\u72EC\u7ACB\u8FDE\u63A5\u914D\u7F6E\u3002"],
+  "stale-configuration": ["SETTINGS_CONFLICT", "\u914D\u7F6E\u5DF2\u5728\u53E6\u4E00\u7AEF\u66F4\u65B0\uFF0C\u5F53\u524D\u8349\u7A3F\u672A\u4FDD\u5B58\u3002"],
+  "webui-key-required": ["KEY_REQUIRED", "\u66F4\u6539\u63A5\u53E3\u5730\u5740\u6216\u8FDE\u63A5\u6A21\u5F0F\u65F6\uFF0C\u8BF7\u91CD\u65B0\u586B\u5199\u8BE5\u63A5\u53E3\u7684 API Key\u3002"],
+  "invalid-configuration": ["INVALID_SETTINGS", "\u8BBE\u7F6E\u65E0\u6548\uFF0C\u8BF7\u68C0\u67E5\u586B\u5199\u7684\u63A5\u53E3\u5730\u5740\u548C\u9ED8\u8BA4\u503C\u3002"],
+  busy: ["SETTINGS_BUSY", "\u63D2\u4EF6\u914D\u7F6E\u6B63\u5728\u5904\u7406\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002"]
+};
+function managedSettings(channel) {
+  let id = 0, pending;
+  const queue = [];
+  const settle = (callback) => {
+    if (!pending) return;
+    const request = pending;
+    pending = void 0;
+    clearTimeout(request.timer);
+    callback(request);
+    start();
+  };
+  const unavailable = () => new McpToolError("\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6 DFSC \u63D2\u4EF6\u914D\u7F6E\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002", { code: "SETTINGS_UNAVAILABLE" });
+  const start = () => {
+    if (pending) return;
+    if (!channel.connected) {
+      for (const request of queue.splice(0)) request.reject(unavailable());
+      return;
+    }
+    const next = queue.shift();
+    if (!next) return;
+    const { body, resolve: resolve2, reject } = next;
+    const requestId = ++id;
+    const failed = () => {
+      if (id === requestId) settle((request) => request.reject(unavailable()));
+    };
+    pending = { resolve: resolve2, reject, timer: setTimeout(failed, 15e3) };
+    channel.send({ type: "dfsc-webui-settings", id, ...body === void 0 ? {} : { body } }, (error) => {
+      if (error) failed();
+    });
+  };
+  channel.on("message", (message) => {
+    if (!pending || message?.type !== "dfsc-webui-settings-result" || message.id !== id) return;
+    settle(({ resolve: resolve2, reject }) => {
+      if (message.data) resolve2(message.data);
+      else {
+        const [code, text] = messages[message.error] ?? [];
+        reject(code ? new McpToolError(text, { code }) : unavailable());
+      }
+    });
+  });
+  return (body) => new Promise((resolve2, reject) => {
+    if (queue.length >= 4) return reject(new McpToolError(messages.busy[1], { code: messages.busy[0] }));
+    queue.push({ body, resolve: resolve2, reject });
+    start();
+  });
 }
 
 // src/webui/index.js
@@ -1495,6 +1653,10 @@ function parseArgs(argv) {
     }
     if (argument === "--no-token") {
       options.token = false;
+      continue;
+    }
+    if (argument === "--dfsc-managed") {
+      options.dfscManaged = true;
       continue;
     }
     const [flag, inline] = argument.includes("=") ? splitOnce(argument, "=") : [argument, void 0];
@@ -1523,12 +1685,27 @@ function openBrowser(url) {
 }
 async function main() {
   const options = parseArgs(process.argv.slice(2));
+  let managedLaunch;
+  if (options.dfscManaged) {
+    if (!process.connected || !process.send || !options.profile || !options.token || options.port === 0)
+      throw new Error("Invalid managed WebUI invocation");
+    process.once("disconnect", () => process.exit(0));
+    const [message] = await once(process, "message", { signal: AbortSignal.timeout(5e3) });
+    if (!message || message.type !== "dfsc-webui-init") throw new Error("Invalid managed WebUI initialization");
+    managedLaunch = message;
+  }
   const app = await createWebUiServer({
     port: options.port,
     profileDir: options.profile,
+    managedLaunch,
+    sharedSettings: managedLaunch?.settings === "stepaudio-settings-v1" ? managedSettings(process) : void 0,
     ...options.token ? {} : { token: "" }
   });
   const url = await app.listen(options.port);
+  if (managedLaunch) {
+    process.send({ type: "dfsc-webui-ready", port: options.port });
+    return;
+  }
   const displayUrl = options.token ? url : url.split("?")[0];
   process.stdout.write(`StepAudio WebUI: ${displayUrl}
 `);
@@ -1544,6 +1721,13 @@ async function main() {
   process.on("SIGTERM", close);
 }
 main().catch((error) => {
+  if (process.connected && process.argv.includes("--dfsc-managed")) {
+    process.send(
+      { type: error?.code === "EADDRINUSE" ? "dfsc-webui-port-in-use" : "dfsc-webui-start-failed" },
+      () => process.exit(1)
+    );
+    return;
+  }
   process.stderr.write(`StepAudio WebUI: ${error instanceof Error ? error.message : String(error)}
 `);
   process.exitCode = 1;

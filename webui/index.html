@@ -182,12 +182,13 @@
               <input id="setting-base-url" maxlength="512" placeholder="留空使用模式默认地址">
             </label>
             <label class="field">默认模型
-              <select id="setting-model">
-                <option value="stepaudio-2.5-tts">stepaudio-2.5-tts</option>
-                <option value="stepaudio-3-tts">stepaudio-3-tts</option>
-                <option value="step-tts-2">step-tts-2</option>
-                <option value="step-tts-mini">step-tts-mini</option>
-              </select>
+              <input id="setting-model" list="setting-models" maxlength="160">
+              <datalist id="setting-models">
+                <option value="stepaudio-2.5-tts"></option>
+                <option value="stepaudio-3-tts"></option>
+                <option value="step-tts-2"></option>
+                <option value="step-tts-mini"></option>
+              </datalist>
             </label>
             <label class="field">API Key
               <input id="setting-api-key" type="password" autocomplete="new-password" placeholder="留空保留已保存 Key">
@@ -213,6 +214,7 @@
           </div>
           <button class="primary" type="submit">保存设置</button>
           <p id="settings-status" class="status" role="status"></p>
+          <button type="button" id="settings-reload" hidden>放弃草稿并载入</button>
           </form>
           <aside class="panel settings-aside">
             <div class="aside-symbol" aria-hidden="true">

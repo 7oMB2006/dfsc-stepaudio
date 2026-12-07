@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { StepAudioClient } from '../client.js';
 import { isManagedInstall, loadConfig } from '../config.js';
 import { McpToolError } from '../lib/errors.js';
+import { registerDfscLaunch } from './dfsc-launch.js';
 import { removeVoiceAlias, setVoiceMetadata } from '../lib/voice-aliases.js';
 import * as listVoices from '../tools/list-voices.js';
 import * as textToSpeech from '../tools/text-to-speech.js';
@@ -36,7 +37,6 @@ const ROOT_MARKERS = [['package.json', 'name'], ['step.plugin.json', 'id']];
 async function findPluginRoot(start) {
   let current = path.resolve(start);
   while (true) {
-    // Market packages omit package.json but ship the Step plugin manifest.
     for (const [file, key] of ROOT_MARKERS) {
       try {
         const manifest = JSON.parse(await fs.readFile(path.join(current, file), 'utf8'));
@@ -84,7 +84,7 @@ export async function createWebUiServer(options = {}) {
   const pluginRoot = options.pluginRoot ?? await findPluginRoot(path.dirname(fileURLToPath(import.meta.url)));
   const profileDir = resolveProfileDir(options.profileDir, options.env ?? process.env);
   const files = await prepareProfile(profileDir);
-  const token = options.token ?? await loadOrCreateToken(profileDir);
+  const token = options.managedLaunch ? undefined : options.token ?? await loadOrCreateToken(profileDir);
   const managed = options.managed ?? isManagedInstall(pluginRoot);
   const configLoader = options.configLoader ?? (() => loadConfig({ ...(options.env ?? process.env), STEPAUDIO_PROFILE_DIR: profileDir }, { pluginRoot }));
   const clientFactory = options.clientFactory ?? ((config) => new StepAudioClient(config));
@@ -94,6 +94,7 @@ export async function createWebUiServer(options = {}) {
   let client = null;
   let configError = null;
   let actualPort = options.port ?? 8871;
+  let launch = null;
 
   const reloadConfig = async () => {
     try {
@@ -140,31 +141,30 @@ export async function createWebUiServer(options = {}) {
   };
 
   const context = async () => {
+    if (options.sharedSettings) await reloadConfig();
     if (configError || !config || !client) throw new McpToolError(configError || 'WebUI 尚未配置。', { code: 'CONFIG_ERROR' });
-    if (managed && config.reader) {
+    if (managed && config.reader && !options.sharedSettings) {
       const snapshot = await config.reader.current();
       if (snapshot.revision !== config.revision) throw new McpToolError('配置已在插件中心变更，请重启 WebUI。', { code: 'STALE_CONFIG' });
     }
     return { client, config, pluginRoot };
   };
+  const hasSharedSettings = req => managed && options.sharedSettings
+    && launch?.hasSession(req.headers['x-stepaudio-token']) === true;
 
   const authenticated = (req) => {
     if (token === '') return true;
     const header = req.headers['x-stepaudio-token'];
     const query = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams.get('token');
     const supplied = typeof header === 'string' ? header : query;
-    return supplied === token;
+    return typeof supplied === 'string' && (supplied === token || launch?.hasSession(supplied) === true);
   };
 
-  const authorize = (req, res) => {
+  const sameOrigin = (req, res) => {
     const host = req.headers.host;
     const origin = req.headers.origin;
     if (host !== `127.0.0.1:${actualPort}` || (origin !== undefined && origin !== `http://127.0.0.1:${actualPort}`) || req.headers['sec-fetch-site'] === 'cross-site') {
       json(res, 403, { error: { code: 'ORIGIN_REJECTED', message: '仅允许从本机 WebUI 地址访问。' } });
-      return false;
-    }
-    if (!authenticated(req)) {
-      json(res, 401, { error: { code: 'UNAUTHORIZED', message: '缺少或无效的 WebUI token。' } });
       return false;
     }
     return true;
@@ -180,7 +180,8 @@ export async function createWebUiServer(options = {}) {
     const file = name === 'icon.png' ? path.join(pluginRoot, 'icon.png') : path.join(pluginRoot, 'webui', name);
     try {
       const data = await fs.readFile(file);
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(name)] ?? 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(name)] ?? 'application/octet-stream', 'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
       res.end(data);
     } catch {
       json(res, 404, { error: { code: 'NOT_FOUND', message: '页面资源不存在。' } });
@@ -200,22 +201,38 @@ export async function createWebUiServer(options = {}) {
       ...(preview ? { text: String(args.text ?? '你好，这里是 StepAudio 语音工作台。').slice(0, 1000) } : {}),
     }, ctx));
     if (payload.kind !== 'file') throw new McpToolError('合成未返回音频文件。', { code: 'UPSTREAM_BAD_RESPONSE' });
-    const info = await fs.stat(file);
-    audio.set(id, { file, format, bytes: info.size, createdAt: Date.now() });
+    const grant = randomBytes(32).toString('base64url');
+    audio.set(id, { file, format, grant });
     if (audio.size > 50) {
-      const oldest = [...audio.entries()].sort((a, b) => a[1].createdAt - b[1].createdAt)[0];
-      audio.delete(oldest[0]);
-      await fs.rm(oldest[1].file, { force: true }).catch(() => undefined);
+      const [oldestId, oldest] = audio.entries().next().value;
+      audio.delete(oldestId);
+      await fs.rm(oldest.file, { force: true }).catch(() => undefined);
     }
-    return { ...payload, id, audioUrl: `/api/audio/${id}?token=${encodeURIComponent(token)}` };
+    return { ...payload, id, audioUrl: `/api/audio/${id}?play=${grant}` };
   };
 
   const server = createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, (req, res) => {
     void (async () => {
-      const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const { pathname } = url;
+      if (!sameOrigin(req, res)) return;
       if (req.method === 'GET' && ['/', '/app.js', '/style.css', '/icon.png', '/texture.svg', '/hero-visual.svg'].includes(pathname)) return serveStatic(req, res);
-      if (!authorize(req, res)) return;
-      if (req.method === 'GET' && pathname === '/api/status') return json(res, 200, status());
+      if (req.method === 'POST' && pathname.startsWith('/.well-known/dfsc-webui/')) {
+        let value;
+        if (launch && pathname === '/.well-known/dfsc-webui/issue' && !req.headers.origin && !req.headers['sec-fetch-site'])
+          value = await launch.issue(await readJson(req));
+        if (launch && pathname === '/.well-known/dfsc-webui/redeem' && req.headers.origin === `http://127.0.0.1:${actualPort}`)
+          value = await launch.redeem((await readJson(req)).ticket);
+        return value ? json(res, 200, value) : json(res, 401, { error: { code: 'LAUNCH_REJECTED' } });
+      }
+      const isAudio = req.method === 'GET' && pathname.startsWith('/api/audio/');
+      const grant = isAudio ? audio.get(pathname.slice('/api/audio/'.length))?.grant : undefined;
+      if (!(grant && grant === url.searchParams.get('play')) && !authenticated(req))
+        return json(res, 401, { error: { code: 'UNAUTHORIZED', message: '缺少或无效的 WebUI token。' } });
+      if (req.method === 'GET' && pathname === '/api/status')
+        return json(res, 200, { ...status(), sharedSettings: Boolean(hasSharedSettings(req)) });
+      if (req.method === 'GET' && pathname === '/api/settings' && hasSharedSettings(req))
+        return json(res, 200, await options.sharedSettings());
       if (req.method === 'GET' && pathname === '/api/voices') {
         const scope = new URL(req.url, 'http://127.0.0.1').searchParams.get('scope') ?? 'all';
         return json(res, 200, parseToolResult(await handlers.listVoices.handler({ scope }, await context())));
@@ -267,7 +284,13 @@ export async function createWebUiServer(options = {}) {
         return json(res, 200, await synthesize(body, false));
       }
       if (req.method === 'POST' && pathname === '/api/settings') {
-        if (managed) throw new McpToolError('DFSC 托管安装请在插件中心修改配置。', { code: 'READ_ONLY_SETTINGS' });
+        if (managed) {
+          if (!hasSharedSettings(req) || req.headers.origin !== `http://127.0.0.1:${actualPort}`)
+            throw new McpToolError('请从 DFSC 打开 WebUI 后编辑配置。', { code: 'READ_ONLY_SETTINGS' });
+          const settings = await options.sharedSettings(await readJson(req));
+          await reloadConfig();
+          return json(res, 200, settings);
+        }
         const body = await readJson(req);
         await savePrivateSettings(profileDir, body);
         await reloadConfig();
@@ -313,7 +336,8 @@ export async function createWebUiServer(options = {}) {
       }
       json(res, 404, { error: { code: 'NOT_FOUND', message: '接口不存在。' } });
     })().catch((error) => {
-      if (!res.headersSent) json(res, error instanceof McpToolError && error.code === 'READ_ONLY_SETTINGS' ? 409 : 400, { error: errorValue(error) });
+      if (!res.headersSent) json(res, error instanceof McpToolError && ['READ_ONLY_SETTINGS', 'SETTINGS_CONFLICT', 'SETTINGS_BUSY'].includes(error.code)
+        ? 409 : 400, { error: errorValue(error) });
       else res.destroy();
     });
   });
@@ -330,7 +354,12 @@ export async function createWebUiServer(options = {}) {
         server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); });
       });
       actualPort = server.address().port;
-      return `http://127.0.0.1:${actualPort}/?token=${encodeURIComponent(token)}`;
+      if (options.managedLaunch) {
+        try { launch = await registerDfscLaunch(pluginRoot, actualPort, options.managedLaunch); }
+        catch (error) { await this.close(); throw error; }
+      }
+      const address = `http://127.0.0.1:${actualPort}/`;
+      return token === undefined ? address : `${address}?token=${encodeURIComponent(token)}`;
     },
     close() {
       return new Promise((resolve) => server.close(resolve));

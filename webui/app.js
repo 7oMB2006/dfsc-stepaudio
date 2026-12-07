@@ -7,6 +7,9 @@ const state = {
   selectedVoice: "",
   synthStartedAt: 0,
   synthTimer: null,
+  settings: null,
+  settingsBusy: false,
+  settingsConflict: false,
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -42,13 +45,14 @@ async function api(path, options = {}) {
     throw new Error("WebUI token 无效，请重新输入。");
   }
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error?.message || `请求失败（${response.status}）`);
+  if (!response.ok) throw Object.assign(new Error(payload.error?.message || `请求失败（${response.status}）`), { code: payload.error?.code });
   return payload;
 }
 
 function switchTab(name) {
   $$(".tab").forEach((button) => button.classList.toggle("active", button.dataset.tab === name));
   $$(".tab-panel").forEach((panel) => { panel.hidden = panel.id !== `tab-${name}`; });
+  if (name === "settings" && state.settings) void refreshSharedSettings();
 }
 
 function voiceName(voice) {
@@ -286,9 +290,89 @@ async function previewVoice(voice, button) {
   }
 }
 
+const settingsFields = {
+  mode: "mode", base_url: "base-url", model: "model", voice: "voice",
+  instruction: "instruction", response_format: "format",
+};
+const settingsDefaults = { mode: "stepplan", model: "stepaudio-2.5-tts", response_format: "mp3" };
+const savedField = (settings, key) => {
+  const value = settings.values[key] ?? settingsDefaults[key] ?? "";
+  return ["mode", "response_format"].includes(key) ? (value.trim().toLowerCase() || settingsDefaults[key]) : value;
+};
+const setting = (id) => $(`#setting-${id}`);
+function setSettingsStatus(message, kind = "") {
+  $("#settings-status").textContent = message;
+  $("#settings-status").className = `status ${kind}`;
+}
+function sharedDraft() {
+  return Object.fromEntries(Object.entries(settingsFields).flatMap(([key, id]) =>
+    setting(id).value === savedField(state.settings, key) ? [] : [[key, setting(id).value]]));
+}
+function syncSettingsControls() {
+  const writable = state.status && (!state.status.managed || state.settings?.writable);
+  Object.values(settingsFields).forEach(id => { setting(id).disabled = !writable || state.settingsBusy; });
+  setting("api-key").disabled = !writable || state.settingsBusy;
+  setting("output-dir").disabled = !writable || state.status?.managed || state.settingsBusy;
+  $("#settings-form button[type=submit]").disabled = !writable || state.settingsBusy || state.settingsConflict;
+  $("#settings-reload").hidden = !state.settingsConflict;
+  $("#settings-reload").disabled = state.settingsBusy;
+}
+function applySharedSettings(value) {
+  const previous = state.settings;
+  state.settings = value;
+  state.settingsConflict = false;
+  for (const [key, id] of Object.entries(settingsFields)) setting(id).value = savedField(value, key);
+  setting("output-dir").value = value.values.output_dir ?? "";
+  setting("api-key").value = "";
+  setting("api-key").placeholder = value.hasKey ? "已保存，留空保留" : "输入独立连接的 API Key";
+  for (const key of ["model", "response_format"]) {
+    const select = $(`#synth-${settingsFields[key]}`);
+    const next = savedField(value, key) || settingsDefaults[key];
+    if (previous && select.value !== (savedField(previous, key) || settingsDefaults[key])) continue;
+    if (![...select.options].some(option => option.value === next)) select.add(new Option(next, next));
+    select.value = next;
+  }
+  const notice = $("#managed-notice");
+  notice.hidden = false;
+  notice.textContent = value.writable ? "配置与 DFSC 插件中心同步。输出目录在插件中心修改。"
+    : "请先在 DFSC 插件中心核对并保存独立连接配置。";
+  syncSettingsControls();
+}
+function settingsConflict() {
+  state.settingsConflict = true;
+  setSettingsStatus("配置已在插件中心或其他窗口更新。当前草稿已保留。", "error");
+  syncSettingsControls();
+}
+let settingsRead;
+async function refreshSharedSettings(discard = false) {
+  if (!state.status?.sharedSettings || settingsRead || state.settingsBusy || state.settingsConflict && !discard) return;
+  try {
+    const status = state.status;
+    settingsRead = api("/api/settings");
+    const value = await settingsRead;
+    if (state.status !== status || state.settingsBusy) return;
+    if (state.settings?.revision === value.revision && state.settings?.selection === value.selection
+      && state.settings.writable === value.writable && !discard) return;
+    if (!discard && state.settings && (setting("api-key").value || Object.keys(sharedDraft()).length)) return settingsConflict();
+    applySharedSettings(value);
+    if (discard) setSettingsStatus("已载入当前配置。", "ok");
+  } catch (error) {
+    if (error.code !== "SETTINGS_BUSY") setSettingsStatus(error.message, "error");
+  } finally { settingsRead = undefined; }
+}
+
 async function loadStatus() {
   const status = await api("/api/status");
   state.status = status;
+  if (status.sharedSettings) {
+    syncSettingsControls();
+    await refreshSharedSettings();
+    if (status.configured) await loadVoices();
+    else switchTab("settings");
+    return;
+  }
+  state.settings = null;
+  state.settingsConflict = false;
   $("#setting-mode").value = status.mode ?? "stepplan";
   $("#setting-base-url").value = status.baseUrl ?? "";
   $("#setting-model").value = status.model ?? "stepaudio-2.5-tts";
@@ -299,7 +383,7 @@ async function loadStatus() {
   $("#synth-model").value = status.model ?? "stepaudio-2.5-tts";
   $("#synth-format").value = status.responseFormat ?? "mp3";
   $("#managed-notice").hidden = !status.managed;
-  $$("#settings-form input, #settings-form select, #settings-form button").forEach((element) => { element.disabled = status.managed; });
+  syncSettingsControls();
   if (status.configured) await loadVoices();
   else switchTab("settings");
 }
@@ -386,9 +470,28 @@ async function synthesize(event) {
 
 async function saveSettings(event) {
   event.preventDefault();
-  const button = $("#settings-form button[type=submit]");
-  button.disabled = true;
+  if (state.settingsBusy || state.settingsConflict || state.status?.managed && !state.settings?.writable) return;
+  state.settingsBusy = true;
+  syncSettingsControls();
   try {
+    if (state.settings) {
+      await settingsRead?.catch(() => {});
+      const values = sharedDraft();
+      const apiKey = setting("api-key").value;
+      if (!Object.keys(values).length && !apiKey) { setSettingsStatus("没有未保存的修改。"); return; }
+      const saved = await api("/api/settings", { method: "POST", body: JSON.stringify({
+        revision: state.settings.revision, selection: state.settings.selection, values, ...(apiKey ? { apiKey } : {}),
+      }) });
+      const connectionChanged = apiKey || ["mode", "base_url", "model"].some(key => Object.hasOwn(values, key));
+      applySharedSettings(saved);
+      if (connectionChanged || !state.status?.configured) {
+        void loadStatus().catch(error => setSettingsStatus(`已保存，但无法刷新页面：${error.message}`, "error"));
+      }
+      setSettingsStatus(connectionChanged
+        ? "设置已保存。WebUI 已使用新连接；已有 MCP 会话需重启才能使用新连接。"
+        : "设置已保存。", "ok");
+      return;
+    }
     await api("/api/settings", {
       method: "POST",
       body: JSON.stringify({
@@ -403,14 +506,14 @@ async function saveSettings(event) {
       }),
     });
     $("#setting-api-key").value = "";
-    $("#settings-status").textContent = "设置已保存。";
-    $("#settings-status").className = "status ok";
+    setSettingsStatus("设置已保存。", "ok");
     await loadStatus();
   } catch (error) {
-    $("#settings-status").textContent = error.message;
-    $("#settings-status").className = "status error";
+    if (error.code === "SETTINGS_CONFLICT") settingsConflict();
+    else setSettingsStatus(error.message, "error");
   } finally {
-    button.disabled = false;
+    state.settingsBusy = false;
+    syncSettingsControls();
   }
 }
 
@@ -478,6 +581,10 @@ $("#voice-scope").addEventListener("change", loadVoices);
 $("#voice-search").addEventListener("input", renderVoices);
 $("#synth-form").addEventListener("submit", synthesize);
 $("#settings-form").addEventListener("submit", saveSettings);
+$("#settings-reload").addEventListener("click", () => void refreshSharedSettings(true));
+window.setInterval(() => {
+  if (!document.hidden && $("#token-panel").hidden && !$("#tab-settings").hidden) void refreshSharedSettings();
+}, 4000);
 $("#alias-form").addEventListener("submit", saveAlias);
 $("#alias-reset").addEventListener("click", resetAlias);
 $("#alias-close").addEventListener("click", closeAliasDialog);
@@ -520,7 +627,28 @@ $("#audio-player").addEventListener("error", () => {
 });
 updateAudioVolumeState();
 
+async function acceptDfscTicket() {
+  const url = new URL(location.href);
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  if (!fragment.has('dfsc-ticket')) return false;
+  const ticket = fragment.get('dfsc-ticket');
+  url.hash = '';
+  history.replaceState(null, '', url);
+  try {
+    const response = await fetch('/.well-known/dfsc-webui/redeem', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }),
+    });
+    if (!response.ok) return false;
+    const { session } = await response.json();
+    if (typeof session !== 'string' || !/^[A-Za-z0-9_-]{43}$/u.test(session)) return false;
+    state.token = session;
+    sessionStorage.setItem("stepaudio-webui-token", session);
+    return true;
+  } catch { return false; }
+}
+
 async function boot() {
+  await acceptDfscTicket();
   const url = new URL(location.href);
   if (url.searchParams.has("token")) {
     state.token = url.searchParams.get("token") || "";
@@ -537,4 +665,10 @@ async function boot() {
   }
 }
 
+window.addEventListener('hashchange', async () => {
+  if (await acceptDfscTicket() && !$("#token-panel").hidden) {
+    try { await loadStatus(); showTokenPanel(false); }
+    catch { showTokenPanel(true); }
+  }
+});
 boot();

@@ -200,6 +200,7 @@ async function loadManagedConfig(pluginRoot) {
     revision: snapshot.revision,
   });
   config.reader = reader;
+  config.hostSelection = snapshot.hostSelection;
   return config;
 }
 

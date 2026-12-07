@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { createWebUiServer } from './server.js';
+import { managedSettings } from './managed-settings.js';
 
 function parseArgs(argv) {
   const options = { port: 8871, profile: undefined, open: true, token: true };
@@ -8,6 +10,7 @@ function parseArgs(argv) {
     const argument = argv[index];
     if (argument === '--no-open') { options.open = false; continue; }
     if (argument === '--no-token') { options.token = false; continue; }
+    if (argument === '--dfsc-managed') { options.dfscManaged = true; continue; }
     const [flag, inline] = argument.includes('=') ? splitOnce(argument, '=') : [argument, undefined];
     const value = inline ?? argv[(index += 1)];
     if (value === undefined) throw new Error(`参数 ${flag} 缺少取值`);
@@ -36,12 +39,27 @@ function openBrowser(url) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
+  let managedLaunch;
+  if (options.dfscManaged) {
+    if (!process.connected || !process.send || !options.profile || !options.token || options.port === 0)
+      throw new Error('Invalid managed WebUI invocation');
+    process.once('disconnect', () => process.exit(0));
+    const [message] = await once(process, 'message', { signal: AbortSignal.timeout(5000) });
+    if (!message || message.type !== 'dfsc-webui-init') throw new Error('Invalid managed WebUI initialization');
+    managedLaunch = message;
+  }
   const app = await createWebUiServer({
     port: options.port,
     profileDir: options.profile,
+    managedLaunch,
+    sharedSettings: managedLaunch?.settings === 'stepaudio-settings-v1' ? managedSettings(process) : undefined,
     ...(options.token ? {} : { token: '' }),
   });
   const url = await app.listen(options.port);
+  if (managedLaunch) {
+    process.send({ type: 'dfsc-webui-ready', port: options.port });
+    return;
+  }
   const displayUrl = options.token ? url : url.split('?')[0];
   process.stdout.write(`StepAudio WebUI: ${displayUrl}\n`);
   process.stdout.write(`Private profile: ${app.profileDir}\n`);
@@ -53,6 +71,11 @@ async function main() {
 }
 
 main().catch((error) => {
+  if (process.connected && process.argv.includes('--dfsc-managed')) {
+    process.send({ type: error?.code === 'EADDRINUSE' ? 'dfsc-webui-port-in-use' : 'dfsc-webui-start-failed' },
+      () => process.exit(1));
+    return;
+  }
   process.stderr.write(`StepAudio WebUI: ${error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = 1;
 });
