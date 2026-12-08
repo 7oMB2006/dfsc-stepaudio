@@ -742,7 +742,8 @@ function createDfscLaunch(key, instance, port, stillInstalled, now = Date.now) {
 var list_voices_exports = {};
 __export(list_voices_exports, {
   definition: () => definition,
-  handler: () => handler
+  handler: () => handler,
+  listOfficialOffline: () => listOfficialOffline
 });
 import { promises as fs4 } from "node:fs";
 import path4 from "node:path";
@@ -766,6 +767,9 @@ async function loadLocalCatalog(pluginRoot) {
     scene: parsed["voices-details"]?.[id]?.recommended_scene ?? ""
   }));
 }
+async function listOfficialOffline(pluginRoot, profileDir) {
+  return { source: "local-catalog", voices: await applyVoiceAliases(await loadLocalCatalog(pluginRoot), profileDir) };
+}
 async function listOfficial(client, pluginRoot, profileDir) {
   try {
     const result = await client.systemVoices("step-tts-2");
@@ -780,7 +784,7 @@ async function listOfficial(client, pluginRoot, profileDir) {
       })), profileDir)
     };
   } catch {
-    return { source: "local-catalog", voices: await applyVoiceAliases(await loadLocalCatalog(pluginRoot), profileDir) };
+    return listOfficialOffline(pluginRoot, profileDir);
   }
 }
 async function listCloned(client, { limit, order }, profileDir) {
@@ -1336,7 +1340,7 @@ async function createWebUiServer(options = {}) {
         profileDir,
         error: configError,
         defaults: { mode: "stepplan", baseUrl: "", model: "stepaudio-2.5-tts", outputDir: "", voice: "", instruction: "", responseFormat: "mp3" },
-        capabilities: { synthesis: false, voiceList: false }
+        capabilities: { synthesis: false, voiceList: true, accountVoices: false }
       };
     }
     return {
@@ -1352,7 +1356,7 @@ async function createWebUiServer(options = {}) {
       instruction: config.instruction,
       responseFormat: config.responseFormat,
       revision: config.revision,
-      capabilities: { synthesis: true, voiceList: true },
+      capabilities: { synthesis: true, voiceList: true, accountVoices: true },
       notice: managed ? "WebUI \u4F7F\u7528 DFSC \u4FDD\u5B58\u7684\u72EC\u7ACB\u914D\u7F6E\uFF1BBroker \u8DDF\u968F\u6A21\u5F0F\u8BF7\u5728 DFSC \u5BF9\u8BDD\u4E2D\u4F7F\u7528\u3002" : ""
     };
   };
@@ -1360,10 +1364,36 @@ async function createWebUiServer(options = {}) {
     if (options.sharedSettings) await reloadConfig();
     if (configError || !config || !client) throw new McpToolError(configError || "WebUI \u5C1A\u672A\u914D\u7F6E\u3002", { code: "CONFIG_ERROR" });
     if (managed && config.reader && !options.sharedSettings) {
-      const snapshot = await config.reader.current();
-      if (snapshot.revision !== config.revision) throw new McpToolError("\u914D\u7F6E\u5DF2\u5728\u63D2\u4EF6\u4E2D\u5FC3\u53D8\u66F4\uFF0C\u8BF7\u91CD\u542F WebUI\u3002", { code: "STALE_CONFIG" });
+      const snapshot = await config.reader.current().catch(() => null);
+      if (snapshot?.revision !== config.revision) throw new McpToolError("\u914D\u7F6E\u5DF2\u5728\u63D2\u4EF6\u4E2D\u5FC3\u53D8\u66F4\uFF0C\u8BF7\u91CD\u542F WebUI\u3002", { code: "STALE_CONFIG" });
     }
     return { client, config, pluginRoot };
+  };
+  const voiceCatalog = async (scope) => {
+    if (!["official", "cloned", "all"].includes(scope))
+      throw new McpToolError("\u672A\u77E5\u7684\u97F3\u8272\u8303\u56F4\u3002", { code: "INVALID_ARGS" });
+    let ctx;
+    try {
+      ctx = await context();
+    } catch (error) {
+      if (!(error instanceof McpToolError) || !["CONFIG_ERROR", "STALE_CONFIG"].includes(error.code)) throw error;
+      return {
+        ...scope !== "cloned" ? { official: await listOfficialOffline(pluginRoot, profileDir) } : {},
+        ...scope !== "official" ? { cloned: { source: error.code === "STALE_CONFIG" ? "stale-config" : "not-configured", voices: [] } } : {}
+      };
+    }
+    const unavailable = () => ({ source: "error", voices: [] });
+    try {
+      const result = parseToolResult(await handlers.listVoices.handler({ scope }, ctx));
+      if (result.cloned?.source === "error") result.cloned = unavailable();
+      return result;
+    } catch (error) {
+      if (scope === "official") throw error;
+      return {
+        cloned: unavailable(),
+        ...scope === "all" ? { official: await listOfficialOffline(pluginRoot, profileDir) } : {}
+      };
+    }
   };
   const hasSharedSettings = (req) => managed && options.sharedSettings && launch?.hasSession(req.headers["x-stepaudio-token"]) === true;
   const authenticated = (req) => {
@@ -1443,13 +1473,14 @@ async function createWebUiServer(options = {}) {
       const grant = isAudio ? audio.get(pathname.slice("/api/audio/".length))?.grant : void 0;
       if (!(grant && grant === url.searchParams.get("play")) && !authenticated(req))
         return json(res, 401, { error: { code: "UNAUTHORIZED", message: "\u7F3A\u5C11\u6216\u65E0\u6548\u7684 WebUI token\u3002" } });
-      if (req.method === "GET" && pathname === "/api/status")
+      if (req.method === "GET" && pathname === "/api/status") {
+        if (hasSharedSettings(req)) await reloadConfig();
         return json(res, 200, { ...status(), sharedSettings: Boolean(hasSharedSettings(req)) });
+      }
       if (req.method === "GET" && pathname === "/api/settings" && hasSharedSettings(req))
         return json(res, 200, await options.sharedSettings());
       if (req.method === "GET" && pathname === "/api/voices") {
-        const scope = new URL(req.url, "http://127.0.0.1").searchParams.get("scope") ?? "all";
-        return json(res, 200, parseToolResult(await handlers.listVoices.handler({ scope }, await context())));
+        return json(res, 200, await voiceCatalog(url.searchParams.get("scope") ?? "all"));
       }
       if (req.method === "POST" && pathname === "/api/voice-alias") {
         const body = await readJson(req);

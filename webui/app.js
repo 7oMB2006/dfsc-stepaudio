@@ -4,6 +4,9 @@ const state = {
   token: sessionStorage.getItem("stepaudio-webui-token") || new URL(location.href).searchParams.get("token") || "",
   status: null,
   voices: [],
+  catalog: { official: [], cloned: [] },
+  voiceState: "loading",
+  voiceRequest: 0,
   selectedVoice: "",
   synthStartedAt: 0,
   synthTimer: null,
@@ -18,7 +21,19 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 function showTokenPanel(show = true) {
   $("#token-panel").hidden = !show;
   $("#workspace").hidden = show;
-  if (show) $("#token-input").focus();
+  $("#connection-shortcut").hidden = show || !state.status;
+  if (show) {
+    state.voiceRequest++;
+    state.status = null;
+    state.catalog = { official: [], cloned: [] };
+    state.voices = [];
+    state.selectedVoice = "";
+    state.settings = null;
+    state.settingsConflict = false;
+    renderVoices();
+    renderSynthesisVoices();
+    $("#token-input").focus();
+  }
 }
 
 function setStatus(message, kind = "") {
@@ -50,13 +65,53 @@ async function api(path, options = {}) {
 }
 
 function switchTab(name) {
-  $$(".tab").forEach((button) => button.classList.toggle("active", button.dataset.tab === name));
+  $$(".tab").forEach((button) => {
+    const active = button.dataset.tab === name;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+    button.tabIndex = active ? 0 : -1;
+  });
   $$(".tab-panel").forEach((panel) => { panel.hidden = panel.id !== `tab-${name}`; });
-  if (name === "settings" && state.settings) void refreshSharedSettings();
+  window.scrollTo({ top: 0 });
+  if (name === "settings") void refreshSharedSettings();
+}
+
+function focusConnection() {
+  switchTab("settings");
+  const key = $("#setting-api-key");
+  if (!key.disabled) key.focus();
+  else $("#managed-notice").focus();
+}
+
+function updateConnection() {
+  const configured = Boolean(state.status?.configured);
+  const shortcut = $("#connection-shortcut");
+  shortcut.hidden = !state.status || !$("#token-panel").hidden;
+  shortcut.textContent = configured ? "API 已配置" : "配置 API";
+  shortcut.dataset.configured = String(configured);
+  $("#synth-connection").hidden = configured;
+  $("#synth-form button[type=submit]").disabled = !configured || Boolean(state.synthStartedAt);
 }
 
 function voiceName(voice) {
   return voice.name || voice["voice-name"] || voice.voice_id || voice.id || "未命名音色";
+}
+
+function renderSynthesisVoices() {
+  const select = $("#synth-voice");
+  const configured = state.status?.sharedSettings
+    ? state.settings?.values.voice ?? state.status?.voice
+    : state.status?.voice;
+  const selected = state.selectedVoice || configured;
+  const known = new Map([...state.catalog.official, ...state.catalog.cloned].map(voice => [voice.id, voice]));
+  select.replaceChildren();
+  for (const voice of known.values()) select.add(new Option(`${voiceName(voice)} · ${voice.id}`, voice.id));
+  if (!selected) return;
+  if (!known.has(selected)) {
+    const label = state.selectedVoice ? "已选音色" : "已配置音色";
+    select.add(new Option(`${label} · ${selected}`, selected));
+  }
+  select.value = selected;
 }
 
 function voiceDescription(voice) {
@@ -174,7 +229,10 @@ function renderVoices() {
     const haystack = `${voiceName(voice)} ${voice.id ?? voice.voice_id ?? ""} ${voiceDescription(voice)} ${voiceScene(voice)} ${(voice.tags ?? []).join(" ")}`.toLowerCase();
     return !query || haystack.includes(query);
   });
-  $("#voices-empty").hidden = filtered.length > 0;
+  const empty = $("#voices-empty");
+  empty.hidden = filtered.length > 0 || state.voiceState !== "ready";
+  empty.textContent = query ? "没有匹配的音色。"
+    : $("#voice-scope").value === "cloned" ? "此 API 账户没有已复刻音色。" : "没有可显示的音色。";
   for (const voice of filtered) {
     const id = voice.id ?? voice.voice_id;
     const card = document.createElement("article");
@@ -217,17 +275,18 @@ function renderVoices() {
     const preview = document.createElement("button");
     preview.type = "button";
     preview.className = "secondary";
-    preview.textContent = "试听";
-    preview.addEventListener("click", () => previewVoice(id, preview));
+    preview.textContent = state.status?.configured ? "试听" : "配置后试听";
+    preview.addEventListener("click", () => state.status?.configured ? previewVoice(id, preview) : focusConnection());
     const select = document.createElement("button");
     select.type = "button";
     select.className = "primary";
     select.textContent = "用于合成";
     select.addEventListener("click", () => {
       state.selectedVoice = id;
-      $("#synth-voice").value = id;
+      renderSynthesisVoices();
       renderVoices();
       switchTab("synth");
+      $("#synth-text").focus();
     });
     actions.append(preview);
     if (voice.kind === "cloned") {
@@ -246,32 +305,41 @@ function renderVoices() {
 
 async function loadVoices() {
   const button = $("#refresh-voices");
+  const request = ++state.voiceRequest;
+  const scope = $("#voice-scope").value;
   button.disabled = true;
+  state.voiceState = "loading";
+  state.voices = scope === "cloned" ? [] : state.catalog.official;
+  $("#voice-connection").hidden = true;
+  setVoicesStatus("正在读取音色…");
+  renderVoices();
   try {
-    const scope = $("#voice-scope").value;
     const result = await api(`/api/voices?scope=${encodeURIComponent(scope)}`);
-    const official = result.official?.voices ?? [];
-    const cloned = result.cloned?.voices ?? result.cloned?.data ?? [];
-    state.voices = [
-      ...official.map((voice) => ({ ...voice, id: voice.id, kind: "official" })),
-      ...cloned.map((voice) => ({ ...voice, id: voice.id ?? voice.voice_id, kind: "cloned" })),
-    ];
-    const select = $("#synth-voice");
-    const current = select.value || state.status?.voice || "";
-    select.replaceChildren();
-    for (const voice of state.voices) {
-      const option = document.createElement("option");
-      option.value = voice.id;
-      option.textContent = `${voiceName(voice)} · ${voice.id}`;
-      select.append(option);
-    }
-    if (current && state.voices.some((voice) => voice.id === current)) select.value = current;
+    if (request !== state.voiceRequest || state.status === null) return;
+    const clonedSource = result.cloned?.source;
+    if (result.official) state.catalog.official = (result.official.voices ?? []).map(voice => ({ ...voice, kind: "official" }));
+    if (scope !== "official") state.catalog.cloned = (result.cloned?.voices ?? result.cloned?.data ?? [])
+      .map(voice => ({ ...voice, id: voice.id ?? voice.voice_id, kind: "cloned" }));
+    state.voices = scope === "official" ? state.catalog.official : scope === "cloned" ? state.catalog.cloned
+      : [...state.catalog.official, ...state.catalog.cloned];
+    const missingConfig = clonedSource === "not-configured" || !state.status.configured;
+    const connection = clonedSource === "stale-config" ? "独立配置已变化。请保存新配置并重启工作台。"
+      : clonedSource === "error" ? "账户音色读取失败。请检查连接、API Key 及账户权限，再刷新音色。"
+        : missingConfig ? "连接 API 后可试听、合成，并读取该账户的复刻音色。"
+          : "";
+    state.voiceState = scope === "cloned" && connection ? "unavailable" : "ready";
+    $("#voice-connection").hidden = !connection;
+    $("#voice-connection-message").textContent = connection;
+    renderSynthesisVoices();
     renderVoices();
-    setVoicesStatus("");
+    setVoicesStatus(result.official?.source === "local-catalog" ? "内置音色目录" : "");
   } catch (error) {
-    setVoicesStatus(error.message, "error");
+    if (request === state.voiceRequest) {
+      state.voiceState = "unavailable";
+      setVoicesStatus(error.message, "error");
+    }
   } finally {
-    button.disabled = false;
+    if (request === state.voiceRequest) button.disabled = false;
   }
 }
 
@@ -334,9 +402,10 @@ function applySharedSettings(value) {
   }
   const notice = $("#managed-notice");
   notice.hidden = false;
-  notice.textContent = value.writable ? "配置与 DFSC 插件中心同步。输出目录在插件中心修改。"
-    : "请先在 DFSC 插件中心核对并保存独立连接配置。";
+  notice.textContent = value.writable ? "配置与 DFSC 插件中心同步。工作台不使用对话的 Broker 额度。"
+    : "在 DFSC 的插件中心打开 StepAudio → 配置 → 连接来源，启用「独立配置」，填写 API Key 后保存，再重启工作台。";
   syncSettingsControls();
+  renderSynthesisVoices();
 }
 function settingsConflict() {
   state.settingsConflict = true;
@@ -363,12 +432,17 @@ async function refreshSharedSettings(discard = false) {
 
 async function loadStatus() {
   const status = await api("/api/status");
+  state.catalog.cloned = [];
   state.status = status;
+  renderSynthesisVoices();
+  updateConnection();
   if (status.sharedSettings) {
+    const notice = $("#managed-notice");
+    notice.hidden = false;
+    notice.textContent = "正在读取 DFSC 保存的配置。";
     syncSettingsControls();
     await refreshSharedSettings();
-    if (status.configured) await loadVoices();
-    else switchTab("settings");
+    await loadVoices();
     return;
   }
   state.settings = null;
@@ -383,9 +457,10 @@ async function loadStatus() {
   $("#synth-model").value = status.model ?? "stepaudio-2.5-tts";
   $("#synth-format").value = status.responseFormat ?? "mp3";
   $("#managed-notice").hidden = !status.managed;
+  if (status.managed) $("#managed-notice").textContent = "请从 DFSC 插件中心打开工作台，再编辑独立 API 配置。";
+  setting("api-key").placeholder = status.configured ? "已保存，留空保留" : "输入独立连接的 API Key";
   syncSettingsControls();
-  if (status.configured) await loadVoices();
-  else switchTab("settings");
+  await loadVoices();
 }
 
 async function synthesizeStream(body) {
@@ -434,9 +509,9 @@ async function synthesizeStream(body) {
 
 async function synthesize(event) {
   event.preventDefault();
-  const button = $("#synth-form button[type=submit]");
-  button.disabled = true;
+  if (!state.status?.configured || state.synthStartedAt) return;
   startSynthesisProgress();
+  updateConnection();
   setStatus("正在调用 StepAudio，请稍候。");
   try {
     const result = await synthesizeStream({
@@ -463,8 +538,8 @@ async function synthesize(event) {
     setStatus(error.message, "error");
   } finally {
     stopSynthesisProgress();
-    button.disabled = false;
-    button.textContent = "生成语音";
+    $("#synth-form button[type=submit]").textContent = "生成语音";
+    updateConnection();
   }
 }
 
@@ -576,10 +651,24 @@ $("#token-form").addEventListener("submit", (event) => {
 });
 
 $$(".tab").forEach((button) => button.addEventListener("click", () => switchTab(button.dataset.tab)));
+$(".tabs").addEventListener("keydown", event => {
+  const tabs = $$(".tab"), index = tabs.indexOf(event.target);
+  if (index < 0 || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  event.preventDefault();
+  const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+    : (index + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
+  switchTab(tabs[next].dataset.tab);
+  tabs[next].focus();
+});
+$$("[data-connect], #connection-shortcut").forEach(button => button.addEventListener("click", focusConnection));
 $("#refresh-voices").addEventListener("click", loadVoices);
 $("#voice-scope").addEventListener("change", loadVoices);
 $("#voice-search").addEventListener("input", renderVoices);
 $("#synth-form").addEventListener("submit", synthesize);
+$("#synth-voice").addEventListener("change", event => {
+  state.selectedVoice = event.target.value;
+  renderVoices();
+});
 $("#settings-form").addEventListener("submit", saveSettings);
 $("#settings-reload").addEventListener("click", () => void refreshSharedSettings(true));
 window.setInterval(() => {
@@ -657,7 +746,6 @@ async function boot() {
     history.replaceState(null, "", url);
   }
   try {
-    await api("/api/status");
     showTokenPanel(false);
     await loadStatus();
   } catch {
