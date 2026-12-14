@@ -32,6 +32,7 @@ const MIME = {
   '.pcm': 'audio/pcm',
 };
 const MAX_BODY = 64 * 1024;
+const STATIC_ASSETS = new Set(['index.html', 'app.js', 'host-voices.js', 'style.css', 'icon.png', 'texture.svg', 'hero-visual.svg']);
 const ROOT_MARKERS = [['package.json', 'name'], ['step.plugin.json', 'id']];
 
 async function findPluginRoot(start) {
@@ -196,7 +197,7 @@ export async function createWebUiServer(options = {}) {
   const serveStatic = async (req, res) => {
     const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
     const name = pathname === '/' ? 'index.html' : pathname === '/icon.png' ? 'icon.png' : pathname.slice(1);
-    if (!['index.html', 'app.js', 'style.css', 'icon.png', 'texture.svg', 'hero-visual.svg'].includes(name)) {
+    if (!STATIC_ASSETS.has(name)) {
       json(res, 404, { error: { code: 'NOT_FOUND', message: '页面不存在。' } });
       return;
     }
@@ -239,7 +240,7 @@ export async function createWebUiServer(options = {}) {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       const { pathname } = url;
       if (!sameOrigin(req, res)) return;
-      if (req.method === 'GET' && ['/', '/app.js', '/style.css', '/icon.png', '/texture.svg', '/hero-visual.svg'].includes(pathname)) return serveStatic(req, res);
+      if (req.method === 'GET' && (pathname === '/' || STATIC_ASSETS.has(pathname.slice(1)))) return serveStatic(req, res);
       if (req.method === 'POST' && pathname.startsWith('/.well-known/dfsc-webui/')) {
         let value;
         if (launch && pathname === '/.well-known/dfsc-webui/issue' && !req.headers.origin && !req.headers['sec-fetch-site'])

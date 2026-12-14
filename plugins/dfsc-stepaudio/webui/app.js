@@ -1,10 +1,11 @@
-"use strict";
+import { createHostVoiceCatalog } from "./host-voices.js";
 
 const state = {
   token: sessionStorage.getItem("stepaudio-webui-token") || new URL(location.href).searchParams.get("token") || "",
   status: null,
   voices: [],
   catalog: { official: [], cloned: [] },
+  hostVoices: [],
   voiceState: "loading",
   voiceRequest: 0,
   selectedVoice: "",
@@ -17,6 +18,25 @@ const state = {
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
+const hostVoiceCatalog = createHostVoiceCatalog(globalThis.dfscHost, (voices, error) => {
+  state.hostVoices = voices;
+  const status = $("#host-voices-status");
+  status.hidden = false;
+  status.textContent = error === "DENIED" ? "未授权读取 DFSC 账户音色。"
+    : error === "STALE_CONTEXT" ? "DFSC 账户音色授权已失效。"
+      : error ? "无法读取 DFSC 账户音色。" : `DFSC 账户音色：${voices.length} 个（只读）`;
+  if (state.status) showVoiceScope();
+});
+window.addEventListener("pagehide", () => hostVoiceCatalog?.close(), { once: true });
+
+function showVoiceScope() {
+  const scope = $("#voice-scope").value;
+  state.voices = [
+    ...(scope === "cloned" ? [] : state.catalog.official),
+    ...(scope === "official" ? [] : [...state.catalog.cloned, ...state.hostVoices]),
+  ];
+  renderVoices();
+}
 
 function showTokenPanel(show = true) {
   $("#token-panel").hidden = !show;
@@ -26,6 +46,7 @@ function showTokenPanel(show = true) {
     state.voiceRequest++;
     state.status = null;
     state.catalog = { official: [], cloned: [] };
+    state.hostVoices = [];
     state.voices = [];
     state.selectedVoice = "";
     state.settings = null;
@@ -236,7 +257,7 @@ function renderVoices() {
   for (const voice of filtered) {
     const id = voice.id ?? voice.voice_id;
     const card = document.createElement("article");
-    card.className = `voice-card${state.selectedVoice === id ? " selected" : ""}`;
+    card.className = `voice-card${voice.kind !== "host" && state.selectedVoice === id ? " selected" : ""}`;
     const head = document.createElement("div");
     head.className = "voice-head";
     const avatar = document.createElement("span");
@@ -259,7 +280,7 @@ function renderVoices() {
     head.append(avatar, titleWrap);
     const description = document.createElement("p");
     description.className = "voice-desc";
-    description.textContent = voiceDescription(voice);
+    description.textContent = voice.kind === "host" ? "DFSC 账户音色 · 只读" : voiceDescription(voice);
     const scene = document.createElement("span");
     scene.className = "voice-scene";
     scene.textContent = voiceScene(voice);
@@ -272,6 +293,11 @@ function renderVoices() {
     }
     const actions = document.createElement("div");
     actions.className = "voice-actions";
+    if (voice.kind === "host") {
+      card.append(head, description);
+      grid.append(card);
+      continue;
+    }
     const preview = document.createElement("button");
     preview.type = "button";
     preview.className = "secondary";
@@ -320,8 +346,6 @@ async function loadVoices() {
     if (result.official) state.catalog.official = (result.official.voices ?? []).map(voice => ({ ...voice, kind: "official" }));
     if (scope !== "official") state.catalog.cloned = (result.cloned?.voices ?? result.cloned?.data ?? [])
       .map(voice => ({ ...voice, id: voice.id ?? voice.voice_id, kind: "cloned" }));
-    state.voices = scope === "official" ? state.catalog.official : scope === "cloned" ? state.catalog.cloned
-      : [...state.catalog.official, ...state.catalog.cloned];
     const missingConfig = clonedSource === "not-configured" || !state.status.configured;
     const connection = clonedSource === "stale-config" ? "独立配置已变化。请保存新配置并重启工作台。"
       : clonedSource === "error" ? "账户音色读取失败。请检查连接、API Key 及账户权限，再刷新音色。"
@@ -331,7 +355,7 @@ async function loadVoices() {
     $("#voice-connection").hidden = !connection;
     $("#voice-connection-message").textContent = connection;
     renderSynthesisVoices();
-    renderVoices();
+    showVoiceScope();
     setVoicesStatus(result.official?.source === "local-catalog" ? "内置音色目录" : "");
   } catch (error) {
     if (request === state.voiceRequest) {
@@ -432,8 +456,11 @@ async function refreshSharedSettings(discard = false) {
 
 async function loadStatus() {
   const status = await api("/api/status");
+  if (hostVoiceCatalog && !state.status) $("#voice-scope").value = "all";
   state.catalog.cloned = [];
+  const firstStatus = !state.status;
   state.status = status;
+  if (firstStatus) void hostVoiceCatalog?.load(true);
   renderSynthesisVoices();
   updateConnection();
   if (status.sharedSettings) {
@@ -661,7 +688,10 @@ $(".tabs").addEventListener("keydown", event => {
   tabs[next].focus();
 });
 $$("[data-connect], #connection-shortcut").forEach(button => button.addEventListener("click", focusConnection));
-$("#refresh-voices").addEventListener("click", loadVoices);
+$("#refresh-voices").addEventListener("click", () => {
+  if (state.status && $("#voice-scope").value !== "official") void hostVoiceCatalog?.load(true);
+  void loadVoices();
+});
 $("#voice-scope").addEventListener("change", loadVoices);
 $("#voice-search").addEventListener("input", renderVoices);
 $("#synth-form").addEventListener("submit", synthesize);

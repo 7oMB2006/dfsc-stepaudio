@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StepAudio · 语音工作台</title>
   <link rel="stylesheet" href="./style.css">
-  <script src="./app.js" defer></script>
+  <script src="./app.js" type="module"></script>
 </head>
 <body>
   <header class="topbar">
@@ -49,6 +49,7 @@
           <p id="voice-connection-message" role="status"></p>
           <button type="button" data-connect>查看连接设置</button>
         </div>
+        <p id="host-voices-status" role="status" hidden></p>
         <p id="voices-status" class="status" role="status"></p>
         <div id="voice-grid" class="voice-grid"></div>
         <p id="voices-empty" class="empty" hidden>没有找到匹配的音色。</p>

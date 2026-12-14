@@ -142,6 +142,7 @@ test('dfsc.plugin.json 不声明 desktop 工作区（无顶栏入口）', async 
   assert.equal(declaration.desktop, undefined, '不声明 desktop 工作区');
   assert.deepEqual(declaration.webui, {
     port: 8871, guide: 'docs/webui.md', auth: 'local-ticket-v1', managedEntry: 'dist/webui-server.mjs',
+    host: { version: 1, permissions: ['account.voices'] },
   });
   for (const file of [declaration.webui.guide, declaration.webui.managedEntry, 'dist/webui-settings-v1.txt'])
     assert.ok(await fileExists(path.join(PLUGIN_ROOT, file)));
@@ -167,7 +168,7 @@ test('market snapshot carries the current resource version and installed WebUI i
 
   for (const file of [
     'step.plugin.json', 'dfsc.plugin.json', 'README.md', 'CHANGELOG.md', 'docs/webui.md', 'docs/dfsc-integration.md',
-    'dist/webui-settings-v1.txt', 'webui/app.js', 'webui/index.html',
+    'dist/webui-settings-v1.txt', 'webui/app.js', 'webui/host-voices.js', 'webui/index.html',
     'dist/index.mjs', 'dist/webui-server.mjs', 'dist/THIRD_PARTY_LICENSES.txt',
   ]) {
     assert.equal(await read(market, file), await read(PLUGIN_ROOT, file), `market copy is current: ${file}`);

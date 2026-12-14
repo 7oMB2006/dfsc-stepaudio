@@ -257,7 +257,11 @@ test('托管布局端到端：dist 产物按宿主设置合成，env 不参与�
     assert.equal(after.result.isError, true);
     assert.match(after.result.content[0].text, /配置/);
   } finally {
-    server?.child.kill();
+    if (server?.child && server.child.exitCode === null && server.child.signalCode === null) {
+      const exited = new Promise(resolve => server.child.once('close', resolve));
+      server.child.kill();
+      await exited;
+    }
     await new Promise((resolve) => fixture.close(resolve));
     await fs.rm(outputDir, { recursive: true, force: true });
     await cleanupTempDirs();
