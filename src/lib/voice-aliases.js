@@ -69,7 +69,7 @@ function normalizeMetadata(input, previous = {}) {
   };
 }
 
-async function atomicWrite(file, value) {
+export async function atomicWrite(file, value) {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
   try {
@@ -85,14 +85,14 @@ export async function loadVoiceAliases(profileDir = resolveVoiceProfileDir()) {
   let raw;
   try { raw = await fs.readFile(file, 'utf8'); }
   catch (error) {
-    if (error?.code === 'ENOENT') return {};
+    if (error?.code === 'ENOENT') return Object.create(null);
     throw new McpToolError('本地音色名称映射无法读取。', { code: 'VOICE_ALIAS_IO_ERROR' });
   }
   if (Buffer.byteLength(raw) > MAX_FILE_BYTES) throw new McpToolError('本地音色名称映射过大。', { code: 'VOICE_ALIAS_IO_ERROR' });
   try {
     const parsed = JSON.parse(raw);
     if (parsed?.schemaVersion !== 1 || !parsed.aliases || typeof parsed.aliases !== 'object' || Array.isArray(parsed.aliases)) throw new Error();
-    const aliases = {};
+    const aliases = Object.create(null);
     for (const [voiceId, metadata] of Object.entries(parsed.aliases)) {
       const id = cleanVoiceId(voiceId);
       aliases[id] = {

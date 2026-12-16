@@ -25,7 +25,7 @@
       </form>
     </section>
 
-    <div id="workspace" hidden>
+      <div id="workspace" hidden>
       <div class="tabs" role="tablist" aria-label="工作台页面">
         <button class="tab active" id="nav-voices" role="tab" aria-selected="true" aria-controls="tab-voices" data-tab="voices">音色库</button>
         <button class="tab" id="nav-synth" role="tab" aria-selected="false" aria-controls="tab-synth" tabindex="-1" data-tab="synth">合成台</button>
@@ -55,6 +55,10 @@
         <p id="voices-empty" class="empty" hidden>没有找到匹配的音色。</p>
       </section>
 
+      <div id="broker-pending" class="connection-notice" role="status" hidden>
+        <span>DFSC 请求正在处理</span>
+        <button id="cancel-broker" type="button">取消</button>
+      </div>
       <section class="tab-panel" id="tab-synth" role="tabpanel" aria-labelledby="nav-synth" hidden>
         <div class="section-head"><h2>合成台</h2></div>
         <div id="synth-connection" class="connection-notice" hidden>
@@ -63,6 +67,13 @@
         </div>
         <div class="synth-layout">
           <form id="synth-form" class="panel form-panel">
+            <label class="field" id="synth-source-field" hidden>合成来源
+              <select id="synth-source">
+                <option value="independent">独立 API</option>
+                <option value="dfsc">DFSC Broker</option>
+              </select>
+              <span id="broker-route" hidden></span>
+            </label>
             <label class="field">文本
               <textarea id="synth-text" maxlength="1000" rows="7" placeholder="输入要合成的文字，最多 1000 字符。括号 () 内内容会作为指令处理。" required></textarea>
               <span class="counter"><span id="text-count">0</span> / 1000</span>

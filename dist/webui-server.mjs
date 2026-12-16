@@ -345,14 +345,14 @@ async function loadVoiceAliases(profileDir = resolveVoiceProfileDir()) {
   try {
     raw = await fs2.readFile(file, "utf8");
   } catch (error) {
-    if (error?.code === "ENOENT") return {};
+    if (error?.code === "ENOENT") return /* @__PURE__ */ Object.create(null);
     throw new McpToolError("\u672C\u5730\u97F3\u8272\u540D\u79F0\u6620\u5C04\u65E0\u6CD5\u8BFB\u53D6\u3002", { code: "VOICE_ALIAS_IO_ERROR" });
   }
   if (Buffer.byteLength(raw) > MAX_FILE_BYTES) throw new McpToolError("\u672C\u5730\u97F3\u8272\u540D\u79F0\u6620\u5C04\u8FC7\u5927\u3002", { code: "VOICE_ALIAS_IO_ERROR" });
   try {
     const parsed = JSON.parse(raw);
     if (parsed?.schemaVersion !== 1 || !parsed.aliases || typeof parsed.aliases !== "object" || Array.isArray(parsed.aliases)) throw new Error();
-    const aliases = {};
+    const aliases = /* @__PURE__ */ Object.create(null);
     for (const [voiceId, metadata] of Object.entries(parsed.aliases)) {
       const id = cleanVoiceId(voiceId);
       aliases[id] = {
@@ -1256,6 +1256,26 @@ var MIME = {
 var MAX_BODY = 64 * 1024;
 var STATIC_ASSETS = /* @__PURE__ */ new Set(["index.html", "app.js", "host-voices.js", "style.css", "icon.png", "texture.svg", "hero-visual.svg"]);
 var ROOT_MARKERS = [["package.json", "name"], ["step.plugin.json", "id"]];
+var hostVoiceId = (value) => typeof value === "string" && /^[\w.-]{1,128}$/u.test(value);
+async function hostVoiceSettings(directory, body) {
+  const file = path7.join(directory, "preferred-voice.json");
+  if (body.action === "read" && Array.isArray(body.ids) && body.ids.length <= 100 && body.ids.every(hostVoiceId)) {
+    const voices = await applyVoiceAliases(body.ids.map((id) => ({ id })), directory);
+    const preferred = await fs7.readFile(file, "utf8").then((text) => JSON.parse(text).id, (error) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    return { voices: voices.filter((voice) => voice.alias_name), preferred: body.ids.includes(preferred) ? preferred : "" };
+  }
+  if (hostVoiceId(body.voiceId)) {
+    if (body.action === "select") {
+      await atomicWrite(file, { id: body.voiceId });
+      return {};
+    }
+    if (body.action === "rename") return setVoiceMetadata(body.voiceId, body, directory);
+    if (body.action === "reset") return { removed: await removeVoiceAlias(body.voiceId, directory) };
+  }
+  throw new McpToolError("\u65E0\u6548\u7684\u672C\u5730\u97F3\u8272\u8BBE\u7F6E\u3002", { code: "INVALID_ARGS" });
+}
 async function findPluginRoot(start) {
   let current = path7.resolve(start);
   while (true) {
@@ -1314,6 +1334,7 @@ async function createWebUiServer(options = {}) {
   const clientFactory = options.clientFactory ?? ((config2) => new StepAudioClient(config2));
   const handlers = options.handlers ?? { textToSpeech: text_to_speech_exports, listVoices: list_voices_exports };
   const audio = /* @__PURE__ */ new Map();
+  let hostVoiceWrites = Promise.resolve();
   let config = null;
   let client = null;
   let configError = null;
@@ -1482,6 +1503,18 @@ async function createWebUiServer(options = {}) {
         return json(res, 200, await options.sharedSettings());
       if (req.method === "GET" && pathname === "/api/voices") {
         return json(res, 200, await voiceCatalog(url.searchParams.get("scope") ?? "all"));
+      }
+      if (req.method === "POST" && pathname === "/api/host-voice-settings") {
+        if (!launch?.hasSession(req.headers["x-stepaudio-token"]) || req.headers.origin !== `http://127.0.0.1:${actualPort}`)
+          throw new McpToolError("\u8BF7\u4ECE DFSC \u6253\u5F00\u97F3\u8272\u5DE5\u4F5C\u53F0\u3002", { code: "READ_ONLY_SETTINGS" });
+        const body = await readJson(req);
+        if (typeof body?.scope !== "string" || !/^[a-f0-9]{64}$/u.test(body.scope))
+          throw new McpToolError("\u65E0\u6548\u7684\u97F3\u8272\u8D26\u6237\u8303\u56F4\u3002", { code: "INVALID_ARGS" });
+        const operation = hostVoiceWrites.then(() => hostVoiceSettings(path7.join(profileDir, "host-voices", body.scope), body));
+        hostVoiceWrites = operation.then(() => {
+        }, () => {
+        });
+        return json(res, 200, await operation);
       }
       if (req.method === "POST" && pathname === "/api/voice-alias") {
         const body = await readJson(req);

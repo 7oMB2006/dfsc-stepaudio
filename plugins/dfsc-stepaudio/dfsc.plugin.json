@@ -10,7 +10,7 @@
     "guide": "docs/webui.md",
     "auth": "local-ticket-v1",
     "managedEntry": "dist/webui-server.mjs",
-    "host": { "version": 1, "permissions": ["account.voices"] }
+    "host": { "version": 1, "permissions": ["account.voices", "model.tts"] }
   },
   "requirements": {
     "dfsc": ">=1.0.0 <1.1.0",

@@ -17257,14 +17257,14 @@ async function loadVoiceAliases(profileDir = resolveVoiceProfileDir()) {
   try {
     raw = await fs.readFile(file, "utf8");
   } catch (error2) {
-    if (error2?.code === "ENOENT") return {};
+    if (error2?.code === "ENOENT") return /* @__PURE__ */ Object.create(null);
     throw new McpToolError("\u672C\u5730\u97F3\u8272\u540D\u79F0\u6620\u5C04\u65E0\u6CD5\u8BFB\u53D6\u3002", { code: "VOICE_ALIAS_IO_ERROR" });
   }
   if (Buffer.byteLength(raw) > MAX_FILE_BYTES) throw new McpToolError("\u672C\u5730\u97F3\u8272\u540D\u79F0\u6620\u5C04\u8FC7\u5927\u3002", { code: "VOICE_ALIAS_IO_ERROR" });
   try {
     const parsed = JSON.parse(raw);
     if (parsed?.schemaVersion !== 1 || !parsed.aliases || typeof parsed.aliases !== "object" || Array.isArray(parsed.aliases)) throw new Error();
-    const aliases = {};
+    const aliases = /* @__PURE__ */ Object.create(null);
     for (const [voiceId, metadata] of Object.entries(parsed.aliases)) {
       const id2 = cleanVoiceId(voiceId);
       aliases[id2] = {

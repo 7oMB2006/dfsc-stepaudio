@@ -1,4 +1,4 @@
-import { createHostVoiceCatalog } from "./host-voices.js";
+import { createHostSpeech, createHostVoiceCatalog } from "./host-voices.js";
 
 const state = {
   token: sessionStorage.getItem("stepaudio-webui-token") || new URL(location.href).searchParams.get("token") || "",
@@ -18,16 +18,58 @@ const state = {
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
-const hostVoiceCatalog = createHostVoiceCatalog(globalThis.dfscHost, (voices, error) => {
+const hostSpeech = globalThis.dfscHost?.version === 1 ? createHostSpeech(globalThis.dfscHost) : null;
+const isHost = () => $("#synth-source").value === "dfsc";
+const voiceKey = voice => voice.kind === "host" ? `host:${voice.id}` : voice.id;
+let voiceScope, hostRoute, hostVoicesRevision = 0, voiceDraft, hostPreview, hostResult, hostPreviewPlayer, retired = false;
+const hostVoiceCatalog = createHostVoiceCatalog(globalThis.dfscHost, (voices, error, route) => {
+  const revision = ++hostVoicesRevision;
+  voiceScope = /^[a-f0-9]{64}$/u.test(route?.scope ?? "") ? route.scope : undefined;
+  hostRoute = route;
   state.hostVoices = voices;
+  if (error === "STALE_CONTEXT") {
+    retired = true;
+    hostSpeech?.close();
+    if (state.selectedVoice.startsWith("host:")) state.selectedVoice = "";
+    if (voiceDraft?.kind === "host") { closeAliasDialog(); voiceDraft = undefined; }
+    clearPreview();
+    clearHostResult();
+  }
   const status = $("#host-voices-status");
   status.hidden = false;
   status.textContent = error === "DENIED" ? "未授权读取 DFSC 账户音色。"
     : error === "STALE_CONTEXT" ? "DFSC 账户音色授权已失效。"
-      : error ? "无法读取 DFSC 账户音色。" : `DFSC 账户音色：${voices.length} 个（只读）`;
-  if (state.status) showVoiceScope();
+      : error ? "无法读取 DFSC 账户音色。" : `DFSC 账户音色：${voices.length} 个`;
+  if (state.status) {
+    showVoiceScope();
+    renderSynthesisVoices();
+    updateConnection();
+  }
+  if (voiceScope) void readHostVoiceSettings(revision);
 });
 window.addEventListener("pagehide", () => hostVoiceCatalog?.close(), { once: true });
+
+function hostVoiceSettings(action, fields = {}) {
+  if (!voiceScope) throw new Error("宿主账户音色授权已失效。");
+  return api("/api/host-voice-settings", { method: "POST", body: JSON.stringify({ scope: voiceScope, action, ...fields }) });
+}
+
+async function readHostVoiceSettings(revision = hostVoicesRevision) {
+  try {
+    const ids = state.hostVoices.map(voice => voice.id);
+    const data = await hostVoiceSettings("read", { ids });
+    if (revision !== hostVoicesRevision) return;
+    const metadata = new Map(data.voices.map(voice => [voice.id, voice]));
+    state.hostVoices = state.hostVoices.map(voice => ({
+      id: voice.id, kind: "host", name: voice.originalName ?? voice.name, originalName: voice.originalName ?? voice.name, ...metadata.get(voice.id),
+    }));
+    if (!state.selectedVoice && data.preferred && isHost()) state.selectedVoice = `host:${data.preferred}`;
+    showVoiceScope();
+    renderSynthesisVoices();
+  } catch {
+    if (revision === hostVoicesRevision) setVoicesStatus("无法读取本地音色设置。", "error");
+  }
+}
 
 function showVoiceScope() {
   const scope = $("#voice-scope").value;
@@ -105,13 +147,21 @@ function focusConnection() {
 }
 
 function updateConnection() {
-  const configured = Boolean(state.status?.configured);
+  const configured = isHost() ? Boolean(hostSpeech) && !retired : Boolean(state.status?.configured);
   const shortcut = $("#connection-shortcut");
   shortcut.hidden = !state.status || !$("#token-panel").hidden;
-  shortcut.textContent = configured ? "API 已配置" : "配置 API";
+  shortcut.textContent = state.status?.configured ? "API 已配置" : "配置 API";
   shortcut.dataset.configured = String(configured);
-  $("#synth-connection").hidden = configured;
+  $("#synth-connection").hidden = configured || isHost();
   $("#synth-form button[type=submit]").disabled = !configured || Boolean(state.synthStartedAt);
+  const source = $("#synth-source");
+  source.disabled = Boolean(state.synthStartedAt);
+  $("#broker-route").hidden = !isHost();
+  $("#broker-route").textContent = hostRoute
+    ? `${hostRoute.channel === "plan" ? "Step Plan" : "Step API"} · ${hostRoute.region}`
+    : "DFSC 将在确认时显示账户和扣费渠道。";
+  for (const id of ["instruction", "speed", "volume"]) $(`#synth-${id}`).disabled = isHost();
+  for (const option of $("#synth-format").options) option.disabled = isHost() && !["mp3", "wav"].includes(option.value);
 }
 
 function voiceName(voice) {
@@ -123,12 +173,14 @@ function renderSynthesisVoices() {
   const configured = state.status?.sharedSettings
     ? state.settings?.values.voice ?? state.status?.voice
     : state.status?.voice;
-  const selected = state.selectedVoice || configured;
-  const known = new Map([...state.catalog.official, ...state.catalog.cloned].map(voice => [voice.id, voice]));
+  const selected = state.selectedVoice || (!isHost() ? configured : "");
+  const known = new Map([...state.catalog.official, ...(isHost() ? state.hostVoices : state.catalog.cloned)]
+    .map(voice => [voiceKey(voice), voice]));
   select.replaceChildren();
-  for (const voice of known.values()) select.add(new Option(`${voiceName(voice)} · ${voice.id}`, voice.id));
+  for (const [key, voice] of known) select.add(new Option(`${voiceName(voice)} · ${voice.id}`, key));
   if (!selected) return;
   if (!known.has(selected)) {
+    if (isHost() || selected.startsWith("host:")) return;
     const label = state.selectedVoice ? "已选音色" : "已配置音色";
     select.add(new Option(`${label} · ${selected}`, selected));
   }
@@ -257,7 +309,7 @@ function renderVoices() {
   for (const voice of filtered) {
     const id = voice.id ?? voice.voice_id;
     const card = document.createElement("article");
-    card.className = `voice-card${voice.kind !== "host" && state.selectedVoice === id ? " selected" : ""}`;
+    card.className = `voice-card${state.selectedVoice === voiceKey(voice) ? " selected" : ""}`;
     const head = document.createElement("div");
     head.className = "voice-head";
     const avatar = document.createElement("span");
@@ -280,7 +332,7 @@ function renderVoices() {
     head.append(avatar, titleWrap);
     const description = document.createElement("p");
     description.className = "voice-desc";
-    description.textContent = voice.kind === "host" ? "DFSC 账户音色 · 只读" : voiceDescription(voice);
+    description.textContent = voice.kind === "host" ? `DFSC 账户音色${voice.description ? ` · ${voice.description}` : ""}` : voiceDescription(voice);
     const scene = document.createElement("span");
     scene.className = "voice-scene";
     scene.textContent = voiceScene(voice);
@@ -293,29 +345,33 @@ function renderVoices() {
     }
     const actions = document.createElement("div");
     actions.className = "voice-actions";
-    if (voice.kind === "host") {
-      card.append(head, description);
-      grid.append(card);
-      continue;
-    }
+    const broker = voice.kind === "host" || voice.kind === "official" && isHost();
     const preview = document.createElement("button");
     preview.type = "button";
     preview.className = "secondary";
-    preview.textContent = state.status?.configured ? "试听" : "配置后试听";
-    preview.addEventListener("click", () => state.status?.configured ? previewVoice(id, preview) : focusConnection());
+    const sampleKey = `${$("#synth-model").value}:${voiceKey(voice)}`;
+    preview.textContent = broker ? hostPreview?.key === sampleKey ? "播放样音" : "生成试听"
+      : state.status?.configured ? "试听" : "配置后试听";
+    preview.disabled = broker && retired;
+    preview.addEventListener("click", () => broker ? previewHostVoice(voice, preview, sampleKey)
+      : state.status?.configured ? previewVoice(id, preview) : focusConnection());
     const select = document.createElement("button");
     select.type = "button";
     select.className = "primary";
     select.textContent = "用于合成";
+    select.disabled = voice.kind === "host" && retired;
     select.addEventListener("click", () => {
-      state.selectedVoice = id;
+      if (voice.kind === "host") $("#synth-source").value = "dfsc";
+      if (voice.kind === "cloned") $("#synth-source").value = "independent";
+      rememberVoice(voiceKey(voice));
+      updateConnection();
       renderSynthesisVoices();
       renderVoices();
       switchTab("synth");
       $("#synth-text").focus();
     });
     actions.append(preview);
-    if (voice.kind === "cloned") {
+    if (voice.kind === "cloned" || voice.kind === "host" && voiceScope) {
       const rename = document.createElement("button");
       rename.type = "button";
       rename.className = "secondary";
@@ -379,6 +435,63 @@ async function previewVoice(voice, button) {
   } finally {
     button.disabled = false;
     button.textContent = "试听";
+  }
+}
+
+function rememberVoice(key) {
+  state.selectedVoice = key;
+  if (key.startsWith("host:") && voiceScope)
+    void hostVoiceSettings("select", { voiceId: key.slice(5) }).catch(error => setVoicesStatus(error.message, "error"));
+}
+
+function clearPreview() {
+  if (hostPreviewPlayer) { hostPreviewPlayer.pause(); hostPreviewPlayer.removeAttribute("src"); hostPreviewPlayer.load(); }
+  if (hostPreview) URL.revokeObjectURL(hostPreview.url);
+  hostPreview = hostPreviewPlayer = undefined;
+}
+
+function clearHostResult() {
+  if (!hostResult) return;
+  const player = $("#audio-player");
+  player.pause();
+  player.removeAttribute("src");
+  player.load();
+  URL.revokeObjectURL(hostResult);
+  hostResult = undefined;
+  $("#download-link").removeAttribute("href");
+  $("#synth-result").hidden = true;
+  $("#synth-empty").hidden = false;
+}
+
+async function requestHostSpeech(model, parameters) {
+  if (hostSpeech.busy) throw new Error("已有宿主合成请求正在处理。");
+  $("#broker-pending").hidden = false;
+  try { return await hostSpeech.speak(model, parameters); }
+  finally { $("#broker-pending").hidden = true; }
+}
+
+async function previewHostVoice(voice, button, key) {
+  if (retired || !hostSpeech) return;
+  button.disabled = true;
+  try {
+    setVoicesStatus("");
+    if (hostPreview?.key !== key) {
+      button.textContent = "等待宿主确认…";
+      const model = $("#synth-model").value;
+      const { audio } = await requestHostSpeech(model, {
+        text: "你好，这里是 StepAudio 语音工作台。", voice: voice.id, format: "wav",
+      });
+      if (retired) return;
+      clearPreview();
+      hostPreview = { key, url: URL.createObjectURL(audio) };
+    }
+    hostPreviewPlayer?.pause();
+    hostPreviewPlayer = new Audio(hostPreview.url);
+    await hostPreviewPlayer.play();
+  } catch (error) { setVoicesStatus(error.message, "error"); }
+  finally {
+    button.disabled = retired;
+    button.textContent = hostPreview?.key === key ? "播放样音" : "生成试听";
   }
 }
 
@@ -460,7 +573,11 @@ async function loadStatus() {
   state.catalog.cloned = [];
   const firstStatus = !state.status;
   state.status = status;
-  if (firstStatus) void hostVoiceCatalog?.load(true);
+  if (firstStatus && hostSpeech) {
+    $("#synth-source-field").hidden = false;
+    $("#synth-source").value = "dfsc";
+    void hostVoiceCatalog?.load(true);
+  }
   renderSynthesisVoices();
   updateConnection();
   if (status.sharedSettings) {
@@ -536,12 +653,27 @@ async function synthesizeStream(body) {
 
 async function synthesize(event) {
   event.preventDefault();
-  if (!state.status?.configured || state.synthStartedAt) return;
+  const broker = isHost();
+  if (state.synthStartedAt || (broker ? !hostSpeech || retired : !state.status?.configured)) return;
+  const voice = $("#synth-voice").value, model = $("#synth-model").value, format = $("#synth-format").value;
+  if (broker && (!voice || !["mp3", "wav"].includes(format))) {
+    setStatus("请选择音色和 MP3 或 WAV 格式。", "error");
+    return;
+  }
+  clearHostResult();
   startSynthesisProgress();
   updateConnection();
   setStatus("正在调用 StepAudio，请稍候。");
   try {
-    const result = await synthesizeStream({
+    let result;
+    if (broker) {
+      setSynthesisProgress({ stage: "waiting", message: "等待宿主确认并生成…" });
+      const id = voice.startsWith("host:") ? voice.slice(5) : voice;
+      const { bytes, audio } = await requestHostSpeech(model, { text: $("#synth-text").value, voice: id, format });
+      if (retired) return;
+      hostResult = URL.createObjectURL(audio);
+      result = { audioUrl: hostResult, bytes, voice: id, model, response_format: format, elapsedMs: Date.now() - state.synthStartedAt };
+    } else result = await synthesizeStream({
       text: $("#synth-text").value,
       voice: $("#synth-voice").value,
       model: $("#synth-model").value,
@@ -620,6 +752,7 @@ async function saveSettings(event) {
 }
 
 function openAliasDialog(voice) {
+  voiceDraft = voice;
   $("#alias-voice-id").value = voice.id;
   $("#alias-name").value = voice.alias_name || voice.name || voice.id;
   $("#alias-description").value = voice.description || "";
@@ -642,8 +775,13 @@ async function saveAlias(event) {
   const button = $("#alias-form button[type=submit]");
   button.disabled = true;
   try {
-    await api("/api/voice-alias", { method: "POST", body: JSON.stringify({ voiceId, name, description, tags }) });
-    await loadVoices();
+    if (voiceDraft?.kind === "host") {
+      await hostVoiceSettings("rename", { voiceId, name, description, tags });
+      if (voiceScope) await readHostVoiceSettings();
+    } else {
+      await api("/api/voice-alias", { method: "POST", body: JSON.stringify({ voiceId, name, description, tags }) });
+      await loadVoices();
+    }
     closeAliasDialog();
   } catch (error) {
     $("#alias-status").textContent = error.message;
@@ -658,8 +796,13 @@ async function resetAlias() {
   const button = $("#alias-reset");
   button.disabled = true;
   try {
-    await api(`/api/voice-alias/${encodeURIComponent(voiceId)}`, { method: "DELETE" });
-    await loadVoices();
+    if (voiceDraft?.kind === "host") {
+      await hostVoiceSettings("reset", { voiceId });
+      if (voiceScope) await readHostVoiceSettings();
+    } else {
+      await api(`/api/voice-alias/${encodeURIComponent(voiceId)}`, { method: "DELETE" });
+      await loadVoices();
+    }
     closeAliasDialog();
   } catch (error) {
     $("#alias-status").textContent = error.message;
@@ -695,8 +838,17 @@ $("#refresh-voices").addEventListener("click", () => {
 $("#voice-scope").addEventListener("change", loadVoices);
 $("#voice-search").addEventListener("input", renderVoices);
 $("#synth-form").addEventListener("submit", synthesize);
+$("#cancel-broker").addEventListener("click", () => hostSpeech?.cancel());
+$("#synth-source").addEventListener("change", () => {
+  state.selectedVoice = "";
+  updateConnection();
+  renderSynthesisVoices();
+  renderVoices();
+  if (isHost() && voiceScope) void readHostVoiceSettings();
+});
+$("#synth-model").addEventListener("change", renderVoices);
 $("#synth-voice").addEventListener("change", event => {
-  state.selectedVoice = event.target.value;
+  rememberVoice(event.target.value);
   renderVoices();
 });
 $("#settings-form").addEventListener("submit", saveSettings);

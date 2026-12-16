@@ -7,7 +7,7 @@ import { StepAudioClient } from '../client.js';
 import { isManagedInstall, loadConfig } from '../config.js';
 import { McpToolError } from '../lib/errors.js';
 import { registerDfscLaunch } from './dfsc-launch.js';
-import { removeVoiceAlias, setVoiceMetadata } from '../lib/voice-aliases.js';
+import { applyVoiceAliases, atomicWrite, removeVoiceAlias, setVoiceMetadata } from '../lib/voice-aliases.js';
 import * as listVoices from '../tools/list-voices.js';
 import * as textToSpeech from '../tools/text-to-speech.js';
 import {
@@ -34,6 +34,24 @@ const MIME = {
 const MAX_BODY = 64 * 1024;
 const STATIC_ASSETS = new Set(['index.html', 'app.js', 'host-voices.js', 'style.css', 'icon.png', 'texture.svg', 'hero-visual.svg']);
 const ROOT_MARKERS = [['package.json', 'name'], ['step.plugin.json', 'id']];
+const hostVoiceId = value => typeof value === 'string' && /^[\w.-]{1,128}$/u.test(value);
+
+async function hostVoiceSettings(directory, body) {
+  const file = path.join(directory, 'preferred-voice.json');
+  if (body.action === 'read' && Array.isArray(body.ids) && body.ids.length <= 100 && body.ids.every(hostVoiceId)) {
+    const voices = await applyVoiceAliases(body.ids.map(id => ({ id })), directory);
+    const preferred = await fs.readFile(file, 'utf8').then(text => JSON.parse(text).id, error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    return { voices: voices.filter(voice => voice.alias_name), preferred: body.ids.includes(preferred) ? preferred : '' };
+  }
+  if (hostVoiceId(body.voiceId)) {
+    if (body.action === 'select') { await atomicWrite(file, { id: body.voiceId }); return {}; }
+    if (body.action === 'rename') return setVoiceMetadata(body.voiceId, body, directory);
+    if (body.action === 'reset') return { removed: await removeVoiceAlias(body.voiceId, directory) };
+  }
+  throw new McpToolError('无效的本地音色设置。', { code: 'INVALID_ARGS' });
+}
 
 async function findPluginRoot(start) {
   let current = path.resolve(start);
@@ -91,6 +109,7 @@ export async function createWebUiServer(options = {}) {
   const clientFactory = options.clientFactory ?? ((config) => new StepAudioClient(config));
   const handlers = options.handlers ?? { textToSpeech, listVoices };
   const audio = new Map();
+  let hostVoiceWrites = Promise.resolve();
   let config = null;
   let client = null;
   let configError = null;
@@ -261,6 +280,17 @@ export async function createWebUiServer(options = {}) {
         return json(res, 200, await options.sharedSettings());
       if (req.method === 'GET' && pathname === '/api/voices') {
         return json(res, 200, await voiceCatalog(url.searchParams.get('scope') ?? 'all'));
+      }
+      if (req.method === 'POST' && pathname === '/api/host-voice-settings') {
+        if (!launch?.hasSession(req.headers['x-stepaudio-token'])
+          || req.headers.origin !== `http://127.0.0.1:${actualPort}`)
+          throw new McpToolError('请从 DFSC 打开音色工作台。', { code: 'READ_ONLY_SETTINGS' });
+        const body = await readJson(req);
+        if (typeof body?.scope !== 'string' || !/^[a-f0-9]{64}$/u.test(body.scope))
+          throw new McpToolError('无效的音色账户范围。', { code: 'INVALID_ARGS' });
+        const operation = hostVoiceWrites.then(() => hostVoiceSettings(path.join(profileDir, 'host-voices', body.scope), body));
+        hostVoiceWrites = operation.then(() => {}, () => {});
+        return json(res, 200, await operation);
       }
       if (req.method === 'POST' && pathname === '/api/voice-alias') {
         const body = await readJson(req);

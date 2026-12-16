@@ -142,7 +142,7 @@ test('dfsc.plugin.json 不声明 desktop 工作区（无顶栏入口）', async 
   assert.equal(declaration.desktop, undefined, '不声明 desktop 工作区');
   assert.deepEqual(declaration.webui, {
     port: 8871, guide: 'docs/webui.md', auth: 'local-ticket-v1', managedEntry: 'dist/webui-server.mjs',
-    host: { version: 1, permissions: ['account.voices'] },
+    host: { version: 1, permissions: ['account.voices', 'model.tts'] },
   });
   for (const file of [declaration.webui.guide, declaration.webui.managedEntry, 'dist/webui-settings-v1.txt'])
     assert.ok(await fileExists(path.join(PLUGIN_ROOT, file)));
@@ -175,7 +175,7 @@ test('market snapshot carries the current resource version and installed WebUI i
   }
   const installedCommand = '\n```sh\nnode dist/webui-server.mjs\n```\n';
   for (const file of ['README.md', 'docs/webui.md']) {
-    assert.ok((await read(market, file)).includes(installedCommand), `documented installed command: ${file}`);
+    assert.ok((await read(market, file)).replace(/\r\n/g, '\n').includes(installedCommand), `documented installed command: ${file}`);
   }
 });
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createHostVoiceCatalog } from "../webui/host-voices.js";
+import { createHostSpeech, createHostVoiceCatalog } from "../webui/host-voices.js";
 
 function fixture() {
   let listener;
@@ -49,8 +49,30 @@ test("approved voices are marked as belonging to the host", async () => {
   const f = fixture();
   const pending = f.catalog.load();
   await Promise.resolve();
-  f.resolve({ ok: true, value: { voices: [{ id: "voice", name: "Voice" }] } });
+  f.resolve({ ok: true, value: { voices: [{ id: "voice", name: "Voice" }], voiceScope: "scope", channel: "plan", region: "cn" } });
   await pending;
-  assert.deepEqual(f.changes, [[[ { id: "voice", name: "Voice", kind: "host" } ], ""]]);
+  assert.deepEqual(f.changes, [[[{ id: "voice", name: "Voice", kind: "host" }], "", { scope: "scope", channel: "plan", region: "cn" }]]);
   assert.equal(f.catalog.load(), undefined);
+});
+
+test("paid speech never retries or resolves a cancelled late provider result", async () => {
+  const calls = [];
+  let finish;
+  const speech = createHostSpeech({
+    invoke(...args) { calls.push(args); return new Promise(resolve => { finish = resolve; }); },
+    cancel(id) { calls.push(["cancel", id]); },
+  }, () => "request-id");
+  const parameters = { voice: "unchanged-id", text: "Fixture", format: "wav" };
+  const pending = speech.speak("selected-model", parameters);
+  await assert.rejects(speech.speak("selected-model", parameters), /正在处理/u);
+  speech.cancel();
+  finish({ ok: true, value: { type: "audio", mimeType: "audio/wav", data: "AQID" } });
+  await assert.rejects(pending, /已取消/u);
+  assert.deepEqual(calls, [["request-id", "model.tts", { model: "selected-model", parameters }], ["cancel", "request-id"]]);
+  for (const [code, text] of [["DENIED", /未授权/u], ["UNAVAILABLE", /无法/u]]) {
+    const denied = speech.speak("selected-model", parameters);
+    finish({ ok: false, error: code });
+    await assert.rejects(denied, text);
+  }
+  assert.equal(calls.filter(call => call[1] === "model.tts").length, 3);
 });
