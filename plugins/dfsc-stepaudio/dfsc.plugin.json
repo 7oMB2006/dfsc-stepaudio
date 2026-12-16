@@ -13,7 +13,6 @@
     "host": { "version": 1, "permissions": ["account.voices", "model.tts"] }
   },
   "requirements": {
-    "dfsc": ">=1.0.0 <1.1.0",
     "external": [
       {
         "name": "Node.js",
@@ -23,7 +22,7 @@
       },
       {
         "name": "模型访问与额度",
-        "description": "独立模式自备 Step Plan 订阅或阶跃开放平台 API Key（插件中心配置页填写）；跟随/混合模式使用 DFSC 1.0.x 登录的 Step 账户、零 Key。语音合成消耗套餐额度或按量计费；市场收录不等于账户或付费授权。",
+        "description": "独立模式自备 Step Plan 或开放平台 API Key；跟随或混合模式需宿主提供 Broker、已登录账户及授权。语音合成可能消耗额度或产生费用。",
         "url": "https://platform.stepfun.com/",
         "optional": false
       }
