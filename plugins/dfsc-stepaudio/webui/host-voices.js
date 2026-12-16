@@ -1,9 +1,24 @@
 const permission = "account.voices";
 
+function supportsBridge(bridge) {
+  return bridge?.version === 1 &&
+    ["context", "invoke", "cancel", "subscribe"].every(key => typeof bridge[key] === "function");
+}
+
+async function declaresPermission(bridge, name) {
+  const context = await bridge.context();
+  return context?.ok === true && context.value?.version === 1 &&
+    Array.isArray(context.value.permissions) && context.value.permissions.some(item => item?.permission === name);
+}
+
+export async function hostOffersSpeech(bridge) {
+  if (!supportsBridge(bridge)) return false;
+  try { return await declaresPermission(bridge, "model.tts"); }
+  catch { return false; }
+}
+
 export function createHostVoiceCatalog(bridge, onChange, requestId = () => crypto.randomUUID()) {
-  if (bridge?.version !== 1 || !["context", "invoke", "cancel", "subscribe"].every(key => typeof bridge[key] === "function")) {
-    return null;
-  }
+  if (!supportsBridge(bridge)) return null;
 
   let closed = false;
   let pending;
@@ -22,10 +37,9 @@ export function createHostVoiceCatalog(bridge, onChange, requestId = () => crypt
   if (closed) unsubscribe?.();
 
   async function read(operation) {
-    const context = await bridge.context();
+    const available = await declaresPermission(bridge, permission);
     if (closed) return;
-    if (!context?.ok || context.value?.version !== 1 ||
-        !context.value.permissions?.some(item => item.permission === permission)) {
+    if (!available) {
       onChange([], "UNAVAILABLE");
       return;
     }

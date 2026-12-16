@@ -1,4 +1,4 @@
-import { createHostSpeech, createHostVoiceCatalog } from "./host-voices.js";
+import { createHostSpeech, createHostVoiceCatalog, hostOffersSpeech } from "./host-voices.js";
 
 const state = {
   token: sessionStorage.getItem("stepaudio-webui-token") || new URL(location.href).searchParams.get("token") || "",
@@ -18,7 +18,7 @@ const state = {
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
-const hostSpeech = globalThis.dfscHost?.version === 1 ? createHostSpeech(globalThis.dfscHost) : null;
+let hostSpeech;
 const isHost = () => $("#synth-source").value === "dfsc";
 const voiceKey = voice => voice.kind === "host" ? `host:${voice.id}` : voice.id;
 let voiceScope, hostRoute, hostVoicesRevision = 0, voiceDraft, hostPreview, hostResult, hostPreviewPlayer, retired = false;
@@ -352,14 +352,14 @@ function renderVoices() {
     const sampleKey = `${$("#synth-model").value}:${voiceKey(voice)}`;
     preview.textContent = broker ? hostPreview?.key === sampleKey ? "播放样音" : "生成试听"
       : state.status?.configured ? "试听" : "配置后试听";
-    preview.disabled = broker && retired;
+    preview.disabled = broker && (!hostSpeech || retired);
     preview.addEventListener("click", () => broker ? previewHostVoice(voice, preview, sampleKey)
       : state.status?.configured ? previewVoice(id, preview) : focusConnection());
     const select = document.createElement("button");
     select.type = "button";
     select.className = "primary";
     select.textContent = "用于合成";
-    select.disabled = voice.kind === "host" && retired;
+    select.disabled = voice.kind === "host" && (!hostSpeech || retired);
     select.addEventListener("click", () => {
       if (voice.kind === "host") $("#synth-source").value = "dfsc";
       if (voice.kind === "cloned") $("#synth-source").value = "independent";
@@ -569,15 +569,17 @@ async function refreshSharedSettings(discard = false) {
 
 async function loadStatus() {
   const status = await api("/api/status");
-  if (hostVoiceCatalog && !state.status) $("#voice-scope").value = "all";
+  const offersSpeech = !state.status && await hostOffersSpeech(globalThis.dfscHost);
   state.catalog.cloned = [];
   const firstStatus = !state.status;
+  if (hostVoiceCatalog && firstStatus) $("#voice-scope").value = "all";
   state.status = status;
-  if (firstStatus && hostSpeech) {
+  if (firstStatus && offersSpeech && !retired) {
+    hostSpeech = createHostSpeech(globalThis.dfscHost);
     $("#synth-source-field").hidden = false;
     $("#synth-source").value = "dfsc";
-    void hostVoiceCatalog?.load(true);
   }
+  if (firstStatus) void hostVoiceCatalog?.load(true);
   renderSynthesisVoices();
   updateConnection();
   if (status.sharedSettings) {
